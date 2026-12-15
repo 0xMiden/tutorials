@@ -16,13 +16,13 @@ This guide covers the configuration required to use the Miden web SDK (`@miden-s
 ## Install the SDK
 
 ```bash
-yarn add @miden-sdk/miden-sdk@0.17.1
+yarn add @miden-sdk/miden-sdk@0.19.1
 ```
 
 For React hook support:
 
 ```bash
-yarn add @miden-sdk/miden-sdk@0.17.1 @miden-sdk/react@0.17.0
+yarn add @miden-sdk/miden-sdk@0.19.1 @miden-sdk/react@0.19.1
 ```
 
 These tutorials use Next.js, so all code examples import from the SDK's `/lazy` subpath — see [Entry points: eager vs lazy](#entry-points-eager-vs-lazy) below for why that's required.
@@ -146,22 +146,25 @@ Never construct wasm-bindgen types (`AccountId`, `Note`, `createP2IDNote`, `Tran
 
 ## Network and fee setup
 
-The v0.17 examples use testnet by default. Run them with `yarn tutorials --web`
-from the repository root; add `--web=react:createMintConsume` to select a React example.
-For explicit devnet testing, run `TUTORIAL_NETWORK=devnet yarn tutorials --web`.
+The examples use testnet by default. Run `yarn tutorials --web` from the
+repository root or `yarn tutorials --web=react:createMintConsume` to select a
+React example. For devnet, run `TUTORIAL_NETWORK=devnet yarn tutorials --web`.
 
-Use a fresh browser database when upgrading from 0.16: persisted accounts, notes,
-and scripts are incompatible with 0.17. The examples pair core SDK 0.17.1 with
-React SDK 0.17.0. Fee configuration comes from the node during sync; read the
-native faucet with `await client.feeFaucetId()` after syncing.
+Use a fresh browser database when upgrading. The examples pair the Web and
+React SDKs at 0.19.1. If you use a custom RPC URL with `MidenProvider`, set
+`network` to match the deployment. The SDK assumes mainnet when it cannot
+infer the network from the URL.
 
 The examples use the selected network's remote prover. Browser local proving can
 exceed the 20-block transaction expiry imposed by native-token policies. To try
 local proving on a sufficiently fast device, pass `proverUrl: 'local'` to
 `createTutorialClient`, or `prover: 'local'` to `MidenProvider`.
 
-New accounts need the native fee asset before executing transactions. The examples
-request a public P2ID note from the faucet and consume it as their first transaction,
+After syncing, `tutorialFeeConfig` reads the native fee asset's faucet ID
+with `await client.feeFaucetId()` and checks the latest block header's
+`verificationBaseFee()`. If this fee is zero or the account already holds
+the native asset, the helpers skip funding. Otherwise they request a public
+P2ID note from the faucet, verify its asset and consume the note,
 paying that transaction's fee from the input note. User-created faucets include
 `BasicWallet`, so they can receive fee funding too. The SDK supplies native
 fee-conversion data automatically.

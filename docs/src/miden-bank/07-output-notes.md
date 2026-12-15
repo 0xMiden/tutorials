@@ -234,6 +234,7 @@ Create the directory structure:
 
 ```bash title=">_ Terminal"
 mkdir -p contracts/withdraw-request-note/src
+cp ../tutorials/examples/miden-bank/contracts/withdraw-request-note/Cargo.lock contracts/withdraw-request-note/
 ```
 
 ### Configure the project files

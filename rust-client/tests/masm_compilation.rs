@@ -9,15 +9,17 @@ fn standalone_fee_auth_component_compiles() {
             "tutorials::auth",
             include_str!("../../masm/accounts/auth/no_auth.masm"),
         )
-        .expect("the standalone no-auth component must support the v0.17 fee API");
+        .expect("the standalone no-auth component must support the fee API");
 }
 
 #[test]
 fn oracle_component_and_transaction_script_compile_without_a_deployment() {
     // These are assembly operands, not an oracle deployment or runtime price proof.
     let component_code = include_str!("../../masm/accounts/oracle_reader.masm")
-        .replace("{pair_suffix}", "0")
-        .replace("{pair_prefix}", "1")
+        .replace(
+            "{pair_key}",
+            &miden_protocol::Hasher::hash(b"BTC/USD").to_string(),
+        )
         .replace(
             "{get_median_proc_root}",
             "0x0000000000000000000000000000000000000000000000000000000000000000",

@@ -1,20 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from 'vitest';
-
-// The native export omits the typed-array normalization that the browser
-// binding accepts. Adapt only its input container; all validation, note
-// construction, and serialization still execute in the real native SDK.
-vi.mock('@miden-sdk/miden-sdk', async importOriginal => {
-  const sdk = await importOriginal<typeof import('@miden-sdk/miden-sdk')>();
-  return {
-    ...sdk,
-    NoteAttachment: new Proxy(sdk.NoteAttachment, {
-      construct(target, args) {
-        return Reflect.construct(target, args.map(value => value instanceof BigUint64Array ? Array.from(value) : value));
-      },
-    }),
-  };
-});
+import { describe, expect, it } from 'vitest';
 import { createEpochCollateralNote } from '../epoch-collateral';
 
 const params = {
@@ -27,7 +12,7 @@ const params = {
   bindingAttachmentFelts: [1n, 2n, 3n, 4n, 5n],
 };
 
-describe('Epoch collateral with the real v0.17 SDK', () => {
+describe('Epoch collateral with the native SDK', () => {
   it('builds and serializes a public P2IDE note without publishing it', () => {
     const note = createEpochCollateralNote(params);
     expect(note.serialize().length).toBeGreaterThan(0);

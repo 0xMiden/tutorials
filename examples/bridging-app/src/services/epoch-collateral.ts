@@ -29,6 +29,6 @@ export function createEpochCollateralNote(params: {
     params.currentBlock + params.recallBlocks,
     null,
     NoteType.Public,
-    new NoteAttachment(BigUint64Array.from(params.bindingAttachmentFelts)),
+    new NoteAttachment(params.bindingAttachmentFelts),
   );
 }

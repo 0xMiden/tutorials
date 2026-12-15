@@ -7,7 +7,7 @@ sidebar_position: 7
 
 _Using foreign procedure invocation to craft read-only cross-contract calls in the Miden VM_
 
-For toolchain requirements and shared fee helpers, see the [Rust client setup](./index.md#running-the-v017-examples).
+For toolchain requirements and shared fee helpers, see the [Rust client setup](./index.md#running-the-examples).
 
 ## Overview
 
@@ -43,7 +43,7 @@ From the parent directory of your `tutorials` clone, create a sibling Cargo proj
 ```bash
 cargo new miden-fpi
 cd miden-fpi
-rustup override set 1.98.1
+rustup override set 1.100.1
 cp ../tutorials/rust-client/Cargo.lock Cargo.lock
 ```
 
@@ -52,9 +52,9 @@ Add these dependencies and the development profile to your `Cargo.toml`:
 ```toml
 [dependencies]
 rust-client = { path = "../tutorials/rust-client" }
-miden-client = { version = "=0.17.2", features = ["testing", "tonic"] }
-miden-client-sqlite-store = { version = "=0.17.2", package = "miden-client-sqlite-store" }
-miden-protocol = { version = "=0.17.1" }
+miden-client = { version = "=0.19.1", features = ["testing", "tonic"] }
+miden-client-sqlite-store = { version = "=0.19.1", package = "miden-client-sqlite-store" }
+miden-protocol = { version = "=0.19.0" }
 rand = { version = "0.10" }
 tokio = { version = "1.48", features = ["rt-multi-thread", "net", "macros", "fs"] }
 
@@ -199,7 +199,7 @@ use miden_client::{
     auth::NoAuth,
     builder::ClientBuilder,
     keystore::FilesystemKeyStore,
-    rpc::{GrpcClient, VerifyingRpcClient, domain::account::AccountStorageRequirements},
+    rpc::{GrpcClient, VerifyingRpcClient, domain::account::AccountFetch},
     transaction::{ForeignAccount, TransactionRequestBuilder},
 };
 use miden_client_sqlite_store::ClientBuilderSqliteExt;
@@ -411,7 +411,7 @@ let tx_script = client
     .unwrap();
 
 let foreign_account =
-    ForeignAccount::public(counter_contract_id, AccountStorageRequirements::default()).unwrap();
+    ForeignAccount::public(counter_contract_id, AccountFetch::default()).unwrap();
 
 let tx_request = TransactionRequestBuilder::new()
     .foreign_accounts([foreign_account])
@@ -466,7 +466,7 @@ assert_eq!(
 );
 ```
 
-The `.foreign_accounts()` method declares the foreign state that the client must fetch and prove. `AccountStorageRequirements::default()` suffices here because `get_count` reads a value slot. A procedure that reads map entries must also request proofs for the specific map keys it uses. The MASM script performs the actual foreign call.
+The `.foreign_accounts()` method declares the foreign state that the client must fetch and prove. `AccountFetch::default()` suffices here because `get_count` reads a value slot. For a map, wrap the required slot names and keys in `AccountFetch::new().with_storage(StorageMapFetch::Slots(storage_requirements))` to request proofs for those entries. The [oracle example](./oracle_tutorial.md) does this for each publisher. The MASM script performs the actual foreign call.
 
 ## Summary
 
@@ -489,7 +489,7 @@ use miden_client::{
     auth::NoAuth,
     builder::ClientBuilder,
     keystore::FilesystemKeyStore,
-    rpc::{GrpcClient, VerifyingRpcClient, domain::account::AccountStorageRequirements},
+    rpc::{GrpcClient, VerifyingRpcClient, domain::account::AccountFetch},
     transaction::{ForeignAccount, TransactionRequestBuilder},
 };
 use miden_client_sqlite_store::ClientBuilderSqliteExt;
@@ -668,7 +668,7 @@ async fn main() -> Result<(), ClientError> {
         .unwrap();
 
     let foreign_account =
-        ForeignAccount::public(counter_contract_id, AccountStorageRequirements::default()).unwrap();
+        ForeignAccount::public(counter_contract_id, AccountFetch::default()).unwrap();
 
     let tx_request = TransactionRequestBuilder::new()
         .foreign_accounts([foreign_account])

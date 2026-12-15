@@ -7,7 +7,7 @@ sidebar_position: 13
 
 _Using the Pragma oracle to get on chain price data_
 
-For toolchain requirements and shared fee helpers, see the [Rust client setup](./index.md#running-the-v017-examples).
+For toolchain requirements and shared fee helpers, see the [Rust client setup](./index.md#running-the-examples).
 
 ## Overview
 
@@ -22,15 +22,13 @@ We will use a script to call the `get_price` procedure in our reader account, wh
 
 ## Prerequisites
 
-:::note v0.17 deployment
+:::note Check the oracle deployment
 
-Pragma's [published deployment table](https://github.com/astraly-labs/pragma-miden#deployments)
-lists a Miden v0.17 testnet oracle at `mtst1aqxnneud7y34z5gwc5z8vu95pcsdmcxm`.
-Use the current deployment's account ID, `get_median` procedure root, and pair identifiers.
-The procedure root must match the deployed code, which Pragma can upgrade.
-
-The [run commands below](#step-3-run-the-program) include the deployment and
-procedure root verified against testnet on October 8, 2026.
+Use the account ID and `get_median` procedure root of a Pragma deployment
+compatible with the selected network. The root must match the deployed code
+and may change on upgrade. Pragma's [deployment table](https://github.com/astraly-labs/pragma-miden#deployments)
+lists an oracle v1 for Miden v0.17 and marks the former numeric-key oracle as
+retired. Check for a compatible testnet deployment before running this example.
 
 The reader assumes the named slots `pragma::oracle::next_publisher_index`,
 `pragma::oracle::publishers`, and `pragma::publisher::entries`. Check these slots,
@@ -49,7 +47,7 @@ From the parent directory of your `tutorials` clone, create a sibling Cargo proj
 ```bash
 cargo new miden-defi-app
 cd miden-defi-app
-rustup override set 1.98.1
+rustup override set 1.100.1
 cp ../tutorials/rust-client/Cargo.lock Cargo.lock
 ```
 
@@ -59,9 +57,9 @@ Add the following dependencies to your `Cargo.toml` file:
 [dependencies]
 # Clone tutorials next to this Cargo project (see Rust client setup).
 rust-client = { path = "../tutorials/rust-client" }
-miden-client = { version = "=0.17.2", features = ["testing", "tonic"] }
-miden-client-sqlite-store = { version = "=0.17.2", package = "miden-client-sqlite-store" }
-miden-protocol = { version = "=0.17.1" }
+miden-client = { version = "=0.19.1", features = ["testing", "tonic"] }
+miden-client-sqlite-store = { version = "=0.19.1", package = "miden-client-sqlite-store" }
+miden-protocol = { version = "=0.19.0" }
 rand = { version = "0.10" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1.0", features = ["raw_value"] }
@@ -87,7 +85,10 @@ use miden_client::{
     auth::NoAuth,
     builder::ClientBuilder,
     keystore::FilesystemKeyStore,
-    rpc::{GrpcClient, VerifyingRpcClient, domain::account::AccountStorageRequirements},
+    rpc::{
+        domain::account::{AccountFetch, AccountStorageRequirements, StorageMapFetch},
+        GrpcClient, VerifyingRpcClient,
+    },
     transaction::{ForeignAccount, TransactionRequestBuilder},
 };
 use miden_client_sqlite_store::ClientBuilderSqliteExt;
@@ -102,7 +103,7 @@ use std::sync::Arc;
 pub async fn get_oracle_foreign_accounts(
     client: &mut Client<FilesystemKeyStore>,
     oracle_account_id: AccountId,
-    faucet_pair: Word,
+    pair_key: Word,
 ) -> Result<Vec<ForeignAccount>, ClientError> {
     client.import_account_by_id(oracle_account_id).await?;
     client.sync_state().await?;
@@ -116,7 +117,7 @@ pub async fn get_oracle_foreign_accounts(
     let storage = oracle_record.storage();
 
     // The oracle tracks the next free publisher index in a value slot.
-    // Publisher slots start at index 2, so the publisher count is `next_index - 2`.
+    // Publisher slots start at index 2. Removed publishers leave empty entries.
     let next_index_slot =
         StorageSlotName::new("pragma::oracle::next_publisher_index").expect("valid slot name");
     let next_publisher_index = storage
@@ -128,18 +129,18 @@ pub async fn get_oracle_foreign_accounts(
     let publishers_slot =
         StorageSlotName::new("pragma::oracle::publishers").expect("valid slot name");
     let publisher_ids: Vec<AccountId> = (2..next_publisher_index)
-        .map(|index| {
+        .filter_map(|index| {
             let key = StorageMapKey::new([Felt::new_unchecked(index), ZERO, ZERO, ZERO].into());
             let publisher_word = storage
                 .get_map_item(&publishers_slot, key)
                 .expect("publisher entry missing from oracle storage");
             // The publisher id word is laid out as [prefix, suffix, 0, 0].
-            AccountId::new_unchecked([publisher_word[0], publisher_word[1]])
+            (publisher_word[0] != ZERO)
+                .then(|| AccountId::new_unchecked([publisher_word[0], publisher_word[1]]))
         })
         .collect();
 
-    // Each publisher exposes its price entries in the `entries` map, keyed by
-    // the faucet ID word of the trading pair.
+    // Each publisher exposes its price entries in the `entries` map, keyed by trading pair.
     let entries_slot = StorageSlotName::new("pragma::publisher::entries").expect("valid slot name");
     let mut foreign_accounts = Vec::with_capacity(publisher_ids.len() + 1);
 
@@ -148,10 +149,11 @@ pub async fn get_oracle_foreign_accounts(
 
         let storage_requirements = AccountStorageRequirements::new([(
             entries_slot.clone(),
-            &[StorageMapKey::new(faucet_pair)],
+            &[StorageMapKey::new(pair_key)],
         )]);
 
-        foreign_accounts.push(ForeignAccount::public(publisher_id, storage_requirements)?);
+        let fetch = AccountFetch::new().with_storage(StorageMapFetch::Slots(storage_requirements));
+        foreign_accounts.push(ForeignAccount::public(publisher_id, fetch)?);
     }
 
     // The oracle account itself is also a foreign account. `get_median` reads
@@ -160,10 +162,10 @@ pub async fn get_oracle_foreign_accounts(
     let publisher_index_keys: Vec<StorageMapKey> = (2..next_publisher_index)
         .map(|index| StorageMapKey::new([Felt::new_unchecked(index), ZERO, ZERO, ZERO].into()))
         .collect();
-    foreign_accounts.push(ForeignAccount::public(
-        oracle_account_id,
-        AccountStorageRequirements::new([(publishers_slot.clone(), publisher_index_keys.iter())]),
-    )?);
+    let storage_requirements =
+        AccountStorageRequirements::new([(publishers_slot, publisher_index_keys.iter())]);
+    let fetch = AccountFetch::new().with_storage(StorageMapFetch::Slots(storage_requirements));
+    foreign_accounts.push(ForeignAccount::public(oracle_account_id, fetch)?);
 
     client.sync_state().await?;
 
@@ -207,7 +209,7 @@ async fn main() -> Result<(), ClientError> {
         .nth(1)
         .or_else(|| std::env::var("MIDEN_ORACLE_ACCOUNT_ID").ok())
         .ok_or_else(|| ClientError::Observer(Box::new(std::io::Error::other(
-            "Oracle deployment is required: set MIDEN_ORACLE_ACCOUNT_ID and MIDEN_ORACLE_GET_MEDIAN_ROOT for the selected network. Use a compatible v0.17 deployment on the selected network.",
+            "Oracle deployment is required: set MIDEN_ORACLE_ACCOUNT_ID and MIDEN_ORACLE_GET_MEDIAN_ROOT for a compatible deployment on the selected network.",
         ))))?;
     let get_median_proc_root = std::env::args()
         .nth(2)
@@ -224,24 +226,22 @@ async fn main() -> Result<(), ClientError> {
         "oracle account must match the selected tutorial network"
     );
 
-    // The published v0.17 deployment identifies BTC/USD by the pair `1:0`. Override
-    // either value with the optional third and fourth CLI arguments for the selected deployment.
-    // The faucet ID word is laid out as [0, 0, suffix, prefix].
-    let pair_prefix: u64 = std::env::args()
-        .nth(3)
-        .map_or(1, |value| value.parse().expect("pair prefix must be a u64"));
-    let pair_suffix: u64 = std::env::args()
-        .nth(4)
-        .map_or(0, |value| value.parse().expect("pair suffix must be a u64"));
-    let btc_usd_pair: Word = [
-        ZERO,
-        ZERO,
-        Felt::new_unchecked(pair_suffix),
-        Felt::new_unchecked(pair_prefix),
-    ]
-    .into();
+    // Pragma v1 keys a price by the Poseidon2 hash of the canonical pair name.
+    // Older oracles accept a numeric prefix and suffix as the third and fourth arguments.
+    let pair_key: Word = if let Some(prefix) = std::env::args().nth(3) {
+        let suffix = std::env::args().nth(4).unwrap_or_else(|| "0".into());
+        [
+            Felt::new(prefix.parse().expect("pair prefix must be a u64")).expect("invalid prefix"),
+            Felt::new(suffix.parse().expect("pair suffix must be a u64")).expect("invalid suffix"),
+            ZERO,
+            ZERO,
+        ]
+        .into()
+    } else {
+        miden_protocol::Hasher::hash(b"BTC/USD")
+    };
     let foreign_accounts: Vec<ForeignAccount> =
-        get_oracle_foreign_accounts(&mut client, oracle_account_id, btc_usd_pair).await?;
+        get_oracle_foreign_accounts(&mut client, oracle_account_id, pair_key).await?;
 
     println!(
         "Oracle accountId prefix: {:?} suffix: {:?}",
@@ -263,8 +263,7 @@ async fn main() -> Result<(), ClientError> {
             "{oracle_id_suffix}",
             &oracle_account_id.suffix().to_string(),
         )
-        .replace("{pair_prefix}", &pair_prefix.to_string())
-        .replace("{pair_suffix}", &pair_suffix.to_string());
+        .replace("{pair_key}", &pair_key.to_string());
 
     let contract_slot_name =
         StorageSlotName::new("miden::tutorials::oracle_reader").expect("valid slot name");
@@ -336,7 +335,15 @@ async fn main() -> Result<(), ClientError> {
 
 The following section explains the two MASM templates loaded by the Rust example.
 
-In the code above, a compatible testnet oracle account ID and `get_median` procedure root are required inputs. The BTC/USD price feed uses prefix `1` and suffix `0` in Pragma's v0.17 deployment; the optional third and fourth arguments let you supply other published pair identifiers. The `get_oracle_foreign_accounts` function returns every `ForeignAccount` needed to execute the transaction. Since Pragma's oracle aggregates data from multiple publishers, the function reads the on-chain publisher registry and requests the storage proofs needed by the nested FPI calls.
+Pragma v1 uses the Poseidon2 hash of the canonical pair name `BTC/USD` as
+`pair_key`. The reader passes the same word to `get_median` and uses it to
+request a proof for each publisher's `entries` map.
+
+`get_oracle_foreign_accounts` builds an `AccountFetch` with
+`StorageMapFetch::Slots` for each nested FPI call. A publisher ID with a zero
+prefix marks a removed publisher. Skip that account, but request proofs for
+**all** registry indices from `2` up to (excluding) `next_publisher_index`,
+because the oracle reads the empty slots too.
 
 ## Step 2: Build the price reader smart contract and script
 
@@ -350,10 +357,10 @@ The `miden::protocol::tx` module exports `execute_foreign_procedure`, which the 
 
 #### Here's a breakdown of what the `get_price` procedure does:
 
-1. Pushes the 16 foreign procedure inputs that `tx::execute_foreign_procedure` requires. The first four contain the requested pair prefix and suffix, an `amount` of `0`, and a trailing `0`; the remaining twelve are zero padding.
+1. Pushes the 16 foreign procedure inputs that `tx::execute_foreign_procedure` requires. The first four elements contain `pair_key`. The remaining twelve are zero padding.
 2. Pushes the supplied `get_median` procedure root.
 3. Pushes the supplied testnet oracle account ID prefix and suffix.
-4. Calls `tx::execute_foreign_procedure`, which invokes `get_median`. The template expects `[is_tracked, median_price, amount]` at the top of the returned stack; confirm this interface against the compatible deployment.
+4. Calls `tx::execute_foreign_procedure`, which invokes `get_median`. Pragma v1 returns `[num_publishers, median_price, decimals, last_updated]` at the top of the stack.
 5. Drops the sixteen foreign output elements, including the price, to restore the caller's stack.
 
 The reader is defined in `masm/accounts/oracle_reader.masm`:
@@ -383,9 +390,8 @@ pub proc get_price()
     padw padw padw
     # => [pad(28)]
 
-    # requested pair: faucet ID prefix/suffix, amount `0`.
-    push.0.0.{pair_suffix}.{pair_prefix}
-    # => [pair_prefix, pair_suffix, amount, 0, pad(28)]
+    push.{pair_key}
+    # => [PAIR_KEY, pad(28)]
 
     # this is the procedure root of the `get_median` procedure.
     push.{get_median_proc_root}
@@ -396,7 +402,7 @@ pub proc get_price()
     # => [oracle_id_suffix, oracle_id_prefix, GET_MEDIAN_HASH, foreign_procedure_inputs(16), pad(16)]
 
     exec.tx::execute_foreign_procedure
-    # => [is_tracked, median_price, amount, pad(29)]
+    # => [num_publishers, median_price, decimals, last_updated, pad(28)]
 
     dropw dropw dropw dropw
     # => [pad(16)]
@@ -435,12 +441,10 @@ end
 
 ## Step 3: Run the program
 
-Compile-check the standalone program with `cargo check`. The following configuration was verified on testnet on October 8, 2026. If Pragma upgrades its deployment, update the account ID and procedure root before running:
-
-```bash
-export MIDEN_ORACLE_ACCOUNT_ID=mtst1aqxnneud7y34z5gwc5z8vu95pcsdmcxm
-export MIDEN_ORACLE_GET_MEDIAN_ROOT=0xf719938d260c27f237216077dfa15125678bbdbc3a00e631a8e6abecc9d20d97
-```
+Compile-check the standalone program with `cargo check`. Set
+`MIDEN_ORACLE_ACCOUNT_ID` to the testnet account's Bech32 address and
+`MIDEN_ORACLE_GET_MEDIAN_ROOT` to its current `get_median` procedure root.
+Both values must come from the same deployment.
 
 Then run the standalone program:
 
@@ -449,7 +453,10 @@ TUTORIAL_NETWORK=testnet cargo run --release -- \
   "$MIDEN_ORACLE_ACCOUNT_ID" "$MIDEN_ORACLE_GET_MEDIAN_ROOT"
 ```
 
-The command defaults to the BTC/USD pair prefix `1` and suffix `0`. Append the deployment's pair prefix and suffix as the third and fourth arguments when querying another pair.
+With just these two arguments the program queries BTC/USD on Pragma v1.
+For a compatible older oracle that uses numeric keys, pass its published
+prefix and suffix as the third and fourth arguments. This builds the key
+`[prefix, suffix, 0, 0]`. Check that oracle's return layout before using its price.
 
 With a compatible deployment, the output includes:
 
@@ -459,7 +466,9 @@ Oracle accountId prefix: <oracle_prefix> suffix: <oracle_suffix>
 View transaction on MidenScan: https://testnet.midenscan.com/tx/<transaction_id>
 ```
 
-The template expects `[is_tracked, median_price, amount]` on the stack, then drops those values. Before using the price in an application, check the feed's tracking status, freshness rules, and fixed-point precision, then store the value or use it within the same procedure.
+The reader drops all sixteen output elements. Before using the v1 median,
+check the publisher count and the age of the last update, then apply the
+reported decimal precision.
 
 ### Running the tutorial
 

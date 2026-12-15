@@ -215,37 +215,43 @@
     "@jridgewell/resolve-uri" "^3.1.0"
     "@jridgewell/sourcemap-codec" "^1.4.14"
 
-"@miden-sdk/miden-sdk@0.17.1":
-  version "0.17.1"
-  resolved "https://registry.yarnpkg.com/@miden-sdk/miden-sdk/-/miden-sdk-0.17.1.tgz#c6eb4545db975228f0cd6ac2d34799c901ff3f37"
-  integrity sha512-icYnJZq83nqq11yNGDSAdc0c2Ij5oM6mN63z7WiAKtrkKTbW0Zbd8uDw1FqEn5n93aquZDCP2KSPioLKv4ZOSQ==
+"@miden-sdk/miden-sdk@0.19.1":
+  version "0.19.1"
+  resolved "https://registry.yarnpkg.com/@miden-sdk/miden-sdk/-/miden-sdk-0.19.1.tgz#4adef821e2b08e4365d94aa28bf9fd4c38a1b819"
+  integrity sha512-w+zuHJvxDTvyuQwcpuFpepGjoCpemVkvPOmdbGQDIX7VZI305t0NB8qctuCkq2byERgj7LRZUIJMLbxo13uAfw==
   dependencies:
     dexie "^4.0.1"
     glob "^11.0.0"
   optionalDependencies:
-    "@miden-sdk/node-darwin-arm64" "0.17.1"
-    "@miden-sdk/node-darwin-x64" "0.17.1"
-    "@miden-sdk/node-linux-x64-gnu" "0.17.1"
+    "@miden-sdk/node-darwin-arm64" "0.19.1"
+    "@miden-sdk/node-darwin-x64" "0.19.1"
+    "@miden-sdk/node-linux-x64-gnu" "0.19.1"
+    "@miden-sdk/node-linux-x64-musl" "0.19.1"
 
-"@miden-sdk/node-darwin-arm64@0.17.1":
-  version "0.17.1"
-  resolved "https://registry.yarnpkg.com/@miden-sdk/node-darwin-arm64/-/node-darwin-arm64-0.17.1.tgz#92828e4588c8ca65962b06a1b422cc5cd0137461"
-  integrity sha512-LAG2/EXyPX2Q2w1Giarj5g6hYozFcMKKOnvr1Ili0CglTSy7/fijKpW8NiO73gD9GhjbmETl9qPSnajIgDHp9Q==
+"@miden-sdk/node-darwin-arm64@0.19.1":
+  version "0.19.1"
+  resolved "https://registry.yarnpkg.com/@miden-sdk/node-darwin-arm64/-/node-darwin-arm64-0.19.1.tgz#6f1bcca47a7b4d8d281a357b8b32c50134e9ae77"
+  integrity sha512-kCwMeTmnHFQa1KWPNLFFusKyOG+TuYz41qRjy1isG76ejZx4E2pYPMlriHX/qGIqRT9q9uXhmVn4ursx0YTX6A==
 
-"@miden-sdk/node-darwin-x64@0.17.1":
-  version "0.17.1"
-  resolved "https://registry.yarnpkg.com/@miden-sdk/node-darwin-x64/-/node-darwin-x64-0.17.1.tgz#fd5a3d03c9f145118e36b6510ed11940aec91f92"
-  integrity sha512-PLKDyzrZ7crS9WNg1zFYc9Z+D/a5nzJOjktdBavas3Nw9AcU8bou1Rg5mhrR/b5EQg7FTAvh0NfRWcNKAGDp5w==
+"@miden-sdk/node-darwin-x64@0.19.1":
+  version "0.19.1"
+  resolved "https://registry.yarnpkg.com/@miden-sdk/node-darwin-x64/-/node-darwin-x64-0.19.1.tgz#f35e844286a2c20e1912fdcd6773f8cc5a6a322a"
+  integrity sha512-tGMisD5pL2bynwF7qCy1vLKxMKptSlIwjSu0nN84dW2dTCzjlApqiTHxZPd9Uq3lOcKdYwnl1bmJpxbzBluA/Q==
 
-"@miden-sdk/node-linux-x64-gnu@0.17.1":
-  version "0.17.1"
-  resolved "https://registry.yarnpkg.com/@miden-sdk/node-linux-x64-gnu/-/node-linux-x64-gnu-0.17.1.tgz#b10971b31d4aee2bf43d7b318478541f6b622418"
-  integrity sha512-gxJUmGyLKFJIi434hbYrpOEGGS8npdZd2baU4vbTS86cHOcH5am2WLf/UB+5odyOxfg0icaHQrrYpmEfk+gDtw==
+"@miden-sdk/node-linux-x64-gnu@0.19.1":
+  version "0.19.1"
+  resolved "https://registry.yarnpkg.com/@miden-sdk/node-linux-x64-gnu/-/node-linux-x64-gnu-0.19.1.tgz#a2d02088cef1e57b5c13963ff788b8b06bb40260"
+  integrity sha512-UFgVeoFUyK55dd7UToJ0dPBe1kCX8KV0IhBSdyv9KnMyO8LfaXejYqimfwkP3fhy6Omdo8ZXysEuMTgAjgoz2w==
 
-"@miden-sdk/react@0.17.0":
-  version "0.17.0"
-  resolved "https://registry.yarnpkg.com/@miden-sdk/react/-/react-0.17.0.tgz#e4ae936449a6bd0bf9dd9e31224bff97da947814"
-  integrity sha512-XbvB+WAD4Dk/xC5+p6B7x53lYnMNyTOn2QnREd6k46zrEEcNfn9vBzo7CVhwRD3zB7dW6Ionm905o+Vc/5468w==
+"@miden-sdk/node-linux-x64-musl@0.19.1":
+  version "0.19.1"
+  resolved "https://registry.yarnpkg.com/@miden-sdk/node-linux-x64-musl/-/node-linux-x64-musl-0.19.1.tgz#d74c6f33301d74724c78b9d8b04d312d2e40d917"
+  integrity sha512-WApYhEZoU/vR5aNSRCcfnvL/Lq3REU5uKc4/GEzLwvUy3axxOip3O99BNH72DmHoAqdFGsm4lOT6bqUC1z5MUw==
+
+"@miden-sdk/react@0.19.1":
+  version "0.19.1"
+  resolved "https://registry.yarnpkg.com/@miden-sdk/react/-/react-0.19.1.tgz#b70b566c2a7034660a58a61e47bc7820a26fc9da"
+  integrity sha512-MqzS5wfNjL/rAjHHNHfO/NGgQPahmclK//8yPWwFiIf+CUqCslDe+0MGJVR1yRriTCD5dx549y68B4+s3jwIfg==
   dependencies:
     zustand "^5.0.0"
 

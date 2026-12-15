@@ -296,8 +296,8 @@ where
             "native fee note {note_id_hex} was not committed after {retries} sync attempts"
         ))
     })?;
-    // The faucet metadata identifies the funding wallet in v0.17, not the asset issuer.
-    // Validate the committed note against the chain's native fee asset instead.
+    // Faucet metadata identifies the funding wallet. Validate the committed note
+    // against the chain's native fee asset.
     let native_asset_id = miden_client::asset::AssetId::new_fungible(fee_config.fee_faucet_id);
     if !note_record
         .details()
@@ -434,7 +434,6 @@ async fn request_fee_note(
 
     let mut mint_params = vec![
         ("account_id", account_id.to_hex()),
-        ("is_private_note", "false".to_owned()),
         ("asset_amount", amount.to_string()),
         ("challenge", pow.challenge),
         ("nonce", nonce.to_string()),

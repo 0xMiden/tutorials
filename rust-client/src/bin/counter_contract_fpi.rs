@@ -11,7 +11,7 @@ use miden_client::{
     auth::NoAuth,
     builder::ClientBuilder,
     keystore::FilesystemKeyStore,
-    rpc::{domain::account::AccountStorageRequirements, GrpcClient, VerifyingRpcClient},
+    rpc::{domain::account::AccountFetch, GrpcClient, VerifyingRpcClient},
     transaction::{ForeignAccount, TransactionRequestBuilder},
     ClientError, Word,
 };
@@ -186,7 +186,7 @@ async fn main() -> Result<(), ClientError> {
         .unwrap();
 
     let foreign_account =
-        ForeignAccount::public(counter_contract_id, AccountStorageRequirements::default()).unwrap();
+        ForeignAccount::public(counter_contract_id, AccountFetch::default()).unwrap();
 
     let tx_request = TransactionRequestBuilder::new()
         .foreign_accounts([foreign_account])

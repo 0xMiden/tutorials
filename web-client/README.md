@@ -16,7 +16,8 @@ bun dev
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 
-The tutorials use v0.17 on testnet. Run `yarn playwright test` to execute them.
+The tutorials use the Web and React SDKs 0.19.1 and default to testnet.
+Stop the dev server before running `yarn playwright test`. Playwright starts its own server and the examples submit transactions.
 See the [setup guide](../docs/src/web-client/setup_guide.md) for fee funding.
 
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.

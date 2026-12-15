@@ -62,6 +62,7 @@ rm -rf contracts/increment-note
 
 # Create the deposit-note directory
 mkdir -p contracts/deposit-note/src
+cp ../tutorials/examples/miden-bank/contracts/deposit-note/Cargo.lock contracts/deposit-note/
 ```
 
 ## Step 2: Configure the Project Files

@@ -8,7 +8,10 @@ use miden_client::{
     auth::NoAuth,
     builder::ClientBuilder,
     keystore::FilesystemKeyStore,
-    rpc::{domain::account::AccountStorageRequirements, GrpcClient, VerifyingRpcClient},
+    rpc::{
+        domain::account::{AccountFetch, AccountStorageRequirements, StorageMapFetch},
+        GrpcClient, VerifyingRpcClient,
+    },
     transaction::{ForeignAccount, TransactionRequestBuilder},
     Client, ClientError, Felt, Word, ZERO,
 };
@@ -24,7 +27,7 @@ use std::sync::Arc;
 pub async fn get_oracle_foreign_accounts(
     client: &mut Client<FilesystemKeyStore>,
     oracle_account_id: AccountId,
-    faucet_pair: Word,
+    pair_key: Word,
 ) -> Result<Vec<ForeignAccount>, ClientError> {
     client.import_account_by_id(oracle_account_id).await?;
     client.sync_state().await?;
@@ -38,7 +41,7 @@ pub async fn get_oracle_foreign_accounts(
     let storage = oracle_record.storage();
 
     // The oracle tracks the next free publisher index in a value slot.
-    // Publisher slots start at index 2, so the publisher count is `next_index - 2`.
+    // Publisher slots start at index 2. Removed publishers leave empty entries.
     let next_index_slot =
         StorageSlotName::new("pragma::oracle::next_publisher_index").expect("valid slot name");
     let next_publisher_index = storage
@@ -50,18 +53,18 @@ pub async fn get_oracle_foreign_accounts(
     let publishers_slot =
         StorageSlotName::new("pragma::oracle::publishers").expect("valid slot name");
     let publisher_ids: Vec<AccountId> = (2..next_publisher_index)
-        .map(|index| {
+        .filter_map(|index| {
             let key = StorageMapKey::new([Felt::new_unchecked(index), ZERO, ZERO, ZERO].into());
             let publisher_word = storage
                 .get_map_item(&publishers_slot, key)
                 .expect("publisher entry missing from oracle storage");
             // The publisher id word is laid out as [prefix, suffix, 0, 0].
-            AccountId::new_unchecked([publisher_word[0], publisher_word[1]])
+            (publisher_word[0] != ZERO)
+                .then(|| AccountId::new_unchecked([publisher_word[0], publisher_word[1]]))
         })
         .collect();
 
-    // Each publisher exposes its price entries in the `entries` map, keyed by
-    // the faucet ID word of the trading pair.
+    // Each publisher exposes its price entries in the `entries` map, keyed by trading pair.
     let entries_slot = StorageSlotName::new("pragma::publisher::entries").expect("valid slot name");
     let mut foreign_accounts = Vec::with_capacity(publisher_ids.len() + 1);
 
@@ -70,10 +73,11 @@ pub async fn get_oracle_foreign_accounts(
 
         let storage_requirements = AccountStorageRequirements::new([(
             entries_slot.clone(),
-            &[StorageMapKey::new(faucet_pair)],
+            &[StorageMapKey::new(pair_key)],
         )]);
 
-        foreign_accounts.push(ForeignAccount::public(publisher_id, storage_requirements)?);
+        let fetch = AccountFetch::new().with_storage(StorageMapFetch::Slots(storage_requirements));
+        foreign_accounts.push(ForeignAccount::public(publisher_id, fetch)?);
     }
 
     // The oracle account itself is also a foreign account. `get_median` reads
@@ -82,10 +86,10 @@ pub async fn get_oracle_foreign_accounts(
     let publisher_index_keys: Vec<StorageMapKey> = (2..next_publisher_index)
         .map(|index| StorageMapKey::new([Felt::new_unchecked(index), ZERO, ZERO, ZERO].into()))
         .collect();
-    foreign_accounts.push(ForeignAccount::public(
-        oracle_account_id,
-        AccountStorageRequirements::new([(publishers_slot.clone(), publisher_index_keys.iter())]),
-    )?);
+    let storage_requirements =
+        AccountStorageRequirements::new([(publishers_slot, publisher_index_keys.iter())]);
+    let fetch = AccountFetch::new().with_storage(StorageMapFetch::Slots(storage_requirements));
+    foreign_accounts.push(ForeignAccount::public(oracle_account_id, fetch)?);
 
     client.sync_state().await?;
 
@@ -129,7 +133,7 @@ async fn main() -> Result<(), ClientError> {
         .nth(1)
         .or_else(|| std::env::var("MIDEN_ORACLE_ACCOUNT_ID").ok())
         .ok_or_else(|| ClientError::Observer(Box::new(std::io::Error::other(
-            "Oracle deployment is required: set MIDEN_ORACLE_ACCOUNT_ID and MIDEN_ORACLE_GET_MEDIAN_ROOT for the selected network. Use a compatible v0.17 deployment on the selected network.",
+            "Oracle deployment is required: set MIDEN_ORACLE_ACCOUNT_ID and MIDEN_ORACLE_GET_MEDIAN_ROOT for a compatible deployment on the selected network.",
         ))))?;
     let get_median_proc_root = std::env::args()
         .nth(2)
@@ -146,24 +150,22 @@ async fn main() -> Result<(), ClientError> {
         "oracle account must match the selected tutorial network"
     );
 
-    // The published v0.17 deployment identifies BTC/USD by the pair `1:0`. Override
-    // either value with the optional third and fourth CLI arguments for the selected deployment.
-    // The faucet ID word is laid out as [0, 0, suffix, prefix].
-    let pair_prefix: u64 = std::env::args()
-        .nth(3)
-        .map_or(1, |value| value.parse().expect("pair prefix must be a u64"));
-    let pair_suffix: u64 = std::env::args()
-        .nth(4)
-        .map_or(0, |value| value.parse().expect("pair suffix must be a u64"));
-    let btc_usd_pair: Word = [
-        ZERO,
-        ZERO,
-        Felt::new_unchecked(pair_suffix),
-        Felt::new_unchecked(pair_prefix),
-    ]
-    .into();
+    // Pragma v1 keys a price by the Poseidon2 hash of the canonical pair name.
+    // Older oracles accept a numeric prefix and suffix as the third and fourth arguments.
+    let pair_key: Word = if let Some(prefix) = std::env::args().nth(3) {
+        let suffix = std::env::args().nth(4).unwrap_or_else(|| "0".into());
+        [
+            Felt::new(prefix.parse().expect("pair prefix must be a u64")).expect("invalid prefix"),
+            Felt::new(suffix.parse().expect("pair suffix must be a u64")).expect("invalid suffix"),
+            ZERO,
+            ZERO,
+        ]
+        .into()
+    } else {
+        miden_protocol::Hasher::hash(b"BTC/USD")
+    };
     let foreign_accounts: Vec<ForeignAccount> =
-        get_oracle_foreign_accounts(&mut client, oracle_account_id, btc_usd_pair).await?;
+        get_oracle_foreign_accounts(&mut client, oracle_account_id, pair_key).await?;
 
     println!(
         "Oracle accountId prefix: {:?} suffix: {:?}",
@@ -184,8 +186,7 @@ async fn main() -> Result<(), ClientError> {
             "{oracle_id_suffix}",
             &oracle_account_id.suffix().to_string(),
         )
-        .replace("{pair_prefix}", &pair_prefix.to_string())
-        .replace("{pair_suffix}", &pair_suffix.to_string());
+        .replace("{pair_key}", &pair_key.to_string());
 
     let contract_slot_name =
         StorageSlotName::new("miden::tutorials::oracle_reader").expect("valid slot name");

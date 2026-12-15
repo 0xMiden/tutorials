@@ -15,7 +15,8 @@ use miden_client::{
     keystore::{FilesystemKeyStore, Keystore},
     note::{
         NetworkAccountTarget, Note, NoteAssets, NoteAttachments, NoteError, NoteExecutionHint,
-        NoteRecipient, NoteStorage, NoteTag, NoteType, P2idNote, PartialNoteMetadata,
+        NoteRecipient, NoteStorage, NoteTag, NoteType, P2idNote, P2idNoteStorage,
+        PartialNoteMetadata,
     },
     rng::draw_word,
     rpc::{GrpcClient, VerifyingRpcClient},
@@ -23,6 +24,7 @@ use miden_client::{
     Client, ClientError, Felt, Word,
 };
 use miden_client_sqlite_store::ClientBuilderSqliteExt;
+use miden_standards::tx_script::SendWalletNotesTransactionScript;
 use rand::Rng;
 use rust_client::{fund_account_for_fees, FeeConfig, TutorialNetwork};
 use tokio::time::{sleep, Duration};
@@ -150,11 +152,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Match the protocol/node counter example: only permit the two note scripts
     // this account implements. Config notes need Authority, which it does not have.
     // The canonical expiration script is required by the network builder.
-    let network_auth = AuthNetworkAccount::custom(
+    let mut network_auth = AuthNetworkAccount::custom(
         BTreeSet::from([note_script_root, P2idNote::script_root()]),
         fee_policy_manager,
     )?
     .with_allowed_tx_scripts([ExpirationTransactionScript::script_root()]);
+    if !fee_config.fees_are_active() {
+        network_auth =
+            network_auth.with_allowed_tx_scripts([SendWalletNotesTransactionScript::script_root()]);
+    }
     let counter_contract = AccountBuilder::new(init_seed)
         .account_type(AccountType::Public)
         .with_components(network_auth)
@@ -181,7 +187,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // user-submitted transactions for existing ones. Subsequent increments must
     // be requested by notes and executed by the network transaction builder.
     if !fee_config.fees_are_active() {
-        let deployment = TransactionRequestBuilder::new().build()?;
+        // Every network-account transaction must have an effect before fees are paid.
+        // Without a funding note, emit a private note to the counter with no assets.
+        let recipient =
+            P2idNoteStorage::new(counter_contract.id()).into_recipient(draw_word(client.rng()));
+        let note = Note::new(
+            NoteAssets::default(),
+            PartialNoteMetadata::new(counter_contract.id(), NoteType::Private),
+            recipient,
+        );
+        let deployment = TransactionRequestBuilder::new()
+            .own_output_notes([note])
+            .build()?;
         client
             .submit_tutorial_transaction(counter_contract.id(), deployment)
             .await?;

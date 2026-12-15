@@ -191,7 +191,7 @@ export async function requestFundingNote(
     `${baseUrl}/get_metadata`,
     'Reading faucet metadata',
   );
-  // In v0.17 metadata.id names the funding wallet, not the native asset issuer.
+  // metadata.id identifies the funding wallet on the selected network.
   const expectedPrefix = tutorialNetwork() === 'devnet' ? 'mdev1' : 'mtst1';
   if (!metadata.id.startsWith(expectedPrefix)) {
     throw new Error(`Configured faucet does not serve ${tutorialNetwork()}`);
@@ -218,7 +218,6 @@ export async function requestFundingNote(
 
   const mintUrl = new URL(`${baseUrl}/get_tokens`);
   mintUrl.searchParams.set('account_id', recipient.toString());
-  mintUrl.searchParams.set('is_private_note', 'false');
   mintUrl.searchParams.set('asset_amount', amount.toString());
   mintUrl.searchParams.set('challenge', pow.challenge);
   mintUrl.searchParams.set('nonce', nonce.toString());

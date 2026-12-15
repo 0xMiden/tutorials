@@ -15,14 +15,14 @@ The Miden Rust client can be used for a variety of things, including:
 
 This section of the docs is an overview of the different things one can achieve using the Rust client, and how to implement them.
 
-## Running the v0.17 examples
+## Running the examples
 
-The examples use Rust 1.98.1 and Miden v0.17. The repository includes the
+The examples use Rust 1.100.1 and Miden v0.19. The repository includes the
 required toolchain configuration and dependency lockfiles.
 
-The Rust client and SQLite store are pinned to 0.17.2, with protocol 0.17.1.
-Start with a fresh database and regenerate accounts, notes, and compiled packages
-when upgrading from 0.16; their persisted formats are incompatible with 0.17.
+The Rust client and SQLite store are pinned to 0.19.1, with protocol 0.19.0.
+When upgrading, use a fresh database and regenerate the accounts, notes and
+compiled packages used by the examples.
 
 From the repository root, run the Rust tutorials on testnet with Node.js and Yarn:
 
@@ -36,9 +36,11 @@ The runner uses a fresh store for each example and deploys a counter before the
 FPI and public-account interaction examples. The [oracle tutorial](./oracle_tutorial.md)
 requires an external deployment and is excluded from the default run.
 
-Testnet transactions pay fees in the native asset. The
-shared helpers in `rust-client/src/lib.rs` in your v0.17 checkout
-fund each executing account, synchronize before submission, and wait for confirmation.
+The shared helpers in `rust-client/src/lib.rs` read the native fee asset and
+verification base fee from the synced chain. When the base fee is nonzero,
+`fund_account_for_fees` requests a public P2ID note and consumes it to fund
+each executing account. On a zero-fee network it skips the faucet request.
+The helpers synchronize before submission and wait for confirmation.
 They also filter `TX_FEE` notes when selecting tutorial notes. Set
 `MIDEN_FAUCET_URL` if you need to override the network's public faucet API.
 The faucet's metadata identifies its funding wallet. The helpers validate the

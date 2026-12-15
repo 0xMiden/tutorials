@@ -7,7 +7,7 @@ sidebar_position: 7
 
 _Using foreign procedure invocation to craft read-only cross-contract calls with the Miden client_
 
-:::note v0.17 setup
+:::note Network and fee setup
 
 Follow the [network and fee setup](./setup_guide.md#network-and-fee-setup)
 and copy the shared support files imported by the complete example.
@@ -64,7 +64,7 @@ This tutorial assumes you have a basic understanding of Miden assembly and compl
 
 3. Install the Miden SDK:
    ```bash
-   yarn add @miden-sdk/miden-sdk@0.17.1
+   yarn add @miden-sdk/miden-sdk@0.19.1
    ```
 
 The current Next.js template uses Turbopack by default. These examples use the webpack configuration from the setup guide, so update both scripts in `package.json`:
@@ -499,15 +499,16 @@ Open the browser console and click the button "Foreign Procedure Invocation Tuto
 This is what you should see in the browser console:
 
 ```
-Current block number:  121098
+Current block number:  <testnet block>
 
 [STEP 1] Deploying counter contract.
-Counter contract ID: 0xab9cb9598cd6501012de6f8659e2ea
+Counter contract ID: <counter_account_id>
 
 [STEP 2] Creating count reader contract.
-Count reader contract ID: 0x90128b4e27f34500000720bedaa49b
+Count reader contract ID: <count_reader_account_id>
 
 [STEP 3] Call counter contract with FPI from count reader contract
+Transaction committed: <transaction_id>
 Count copied via Foreign Procedure Invocation: 1
 
 Foreign Procedure Invocation Transaction completed!
