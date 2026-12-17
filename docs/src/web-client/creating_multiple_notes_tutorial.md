@@ -53,39 +53,14 @@ proving service. This means your browser never has to generate the full ZK proof
 
 ## Step 1: Initialize your Next.js project
 
-1. Create a new Next.js app with TypeScript:
+1. Create the Next.js project by following [Create a tutorial project](./setup_guide.md#create-a-tutorial-project) in the setup guide. Keep your terminal in that directory for the remaining steps.
 
-   ```bash
-   npx create-next-app@latest miden-web-app --typescript
-   ```
-
-   Hit enter for all terminal prompts.
-
-2. Change into the project directory:
-
-   ```bash
-   cd miden-web-app
-   ```
-
-3. Install the Miden SDK:
+2. Install the Miden SDK:
 
 <CodeSdkTabs example={{
   react: { code: `yarn add @miden-sdk/react@0.19.1 @miden-sdk/miden-sdk@0.19.1` },
   typescript: { code: `yarn add @miden-sdk/miden-sdk@0.19.1` },
 }} reactFilename="" tsFilename="" />
-
-The current Next.js template uses Turbopack by default. These SDK examples use the webpack configuration from the setup guide, so update both scripts in `package.json`:
-
-`package.json`
-
-```json
-{
-  "scripts": {
-    "dev": "next dev --webpack",
-    "build": "next build --webpack"
-  }
-}
-```
 
 ## Step 2: Edit the `app/page.tsx` file:
 
