@@ -69,6 +69,7 @@ Create a new directory for the transaction script:
 
 ```bash title=">_ Terminal"
 mkdir -p contracts/init-tx-script/src
+cp ../tutorials/examples/miden-bank/contracts/init-tx-script/Cargo.lock contracts/init-tx-script/
 ```
 
 ## Step 2: Configure the Project Files
@@ -470,7 +471,7 @@ Your actual output may include additional trace lines from the Miden VM or MockC
 :::
 
 :::note Live network bin
-The MockChain test above is the source of truth for verifying this flow. The live-network bin (`cargo run --bin initialize`) also runs against a testnet node. It prints the new bank ID and waits while you request native tokens from the testnet faucet, then consumes the funding note and submits the signed initialization transaction.
+The MockChain test above is the source of truth for verifying this flow. The live-network bin (`cargo run --bin initialize`) also runs against a testnet node. It prints the new bank ID. When fees are active, it waits for a public P2ID from the testnet faucet and consumes that funding note before submitting the signed initialization transaction.
 :::
 
 ## What We've Built So Far

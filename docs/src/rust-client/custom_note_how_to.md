@@ -7,7 +7,7 @@ sidebar_position: 7
 
 _Creating notes with custom logic_
 
-For toolchain requirements and shared fee helpers, see the [Rust client setup](./index.md#running-the-v017-examples).
+For toolchain requirements and shared fee helpers, see the [Rust client setup](./index.md#running-the-examples).
 
 ## Overview
 
@@ -39,7 +39,7 @@ First, we create two basic accounts for the two users:
 The security of the custom note hinges on a secret number. Here, we will:
 
 - Choose a secret number (for example, an array of four integers).
-- Hash the four field elements directly with `miden_protocol::Hasher::hash_elements`, which uses Poseidon2 in v0.17. The MASM `hash` instruction computes the matching digest; do not prepend an extra zero word to the Rust input.
+- Hash the four field elements directly with `miden_protocol::Hasher::hash_elements`, which uses Poseidon2. The MASM `hash` instruction computes the matching digest; do not prepend an extra zero word to the Rust input.
 - Compute the hash of the secret. The resulting hash will be stored in the note’s storage, meaning that the note can only be consumed if the secret number’s hash preimage is provided during consumption.
 
 ### 3. Creating the custom note
@@ -139,7 +139,7 @@ Start in the directory containing your `tutorials` clone and create a sibling Ca
 ```bash
 cargo new miden-custom-note
 cd miden-custom-note
-rustup override set 1.98.1
+rustup override set 1.100.1
 cp ../tutorials/rust-client/Cargo.lock Cargo.lock
 ```
 
@@ -149,9 +149,9 @@ Keep the generated `[package]` section in `Cargo.toml`, replace its empty `[depe
 [dependencies]
 # Clone tutorials next to this Cargo project (see Rust client setup).
 rust-client = { path = "../tutorials/rust-client" }
-miden-client = { version = "=0.17.2", features = ["testing", "tonic"] }
-miden-client-sqlite-store = { version = "=0.17.2", package = "miden-client-sqlite-store" }
-miden-protocol = { version = "=0.17.1" }
+miden-client = { version = "=0.19.1", features = ["testing", "tonic"] }
+miden-client-sqlite-store = { version = "=0.19.1", package = "miden-client-sqlite-store" }
+miden-protocol = { version = "=0.19.0" }
 rand = { version = "0.10" }
 tokio = { version = "1.48", features = ["rt-multi-thread", "net", "macros", "fs"] }
 

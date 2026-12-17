@@ -22,51 +22,36 @@ By the end of this section, you will have:
 Before starting, ensure you have completed the [Get Started installation guide](https://docs.miden.xyz/builder/get-started/setup/installation) and have:
 
 - **Rust toolchain** installed and configured
-- **midenup toolchain** installed with Miden CLI tools (`miden` command available)
-
-Verify your installation:
-
-```bash title=">_ Terminal"
-miden --version
-```
-
-<details>
-<summary>Expected output</summary>
-
-```text
-The Miden toolchain porcelain:
-
-Environment:
-- cargo version: cargo 1.98.1 (797e8a9bc 2026-08-05).
-
-Midenup:
-- midenup + miden version: 1.0.0.
-- active toolchain version: 0.17.0.
-- ...
-```
-
-</details>
+- **midenup** 1.3.0 or later installed with the `miden` command available
+- A [tutorials](https://github.com/0xMiden/tutorials) clone named `tutorials` for the bank's toolchain, lockfiles and test helpers
 
 ## Step 1: Create the Project
 
-This tutorial uses Miden toolchain 0.17.0 (compiler 0.11.0), `miden` SDK 0.15.0,
-and the pinned `nightly-2026-09-01` Rust toolchain. Build the contracts with
-`miden build --release`: the development build of compiler 0.11.0 fails to lower
-the SDK's asset-composition enum in the completed bank (`cf.switch`). The
-companion integration tests already use release contract builds.
+The bank contracts use Miden toolchain 0.17.0 (compiler 0.11.0), `miden` SDK
+0.15.0 and `nightly-2026-09-01`. Use `miden build --release` for the completed
+bank. Compiler 0.11.0 cannot lower the SDK's asset-composition enum (`cf.switch`)
+in a development build. The native integration crate uses Rust 1.100.1 and the
+v0.19 client and protocol.
 
-Create a new Miden project using the CLI:
+Start in the directory containing your `tutorials` clone. Run `miden new`
+from the companion bank directory so its `miden-toolchain.toml` selects the
+contract compiler even if your default toolchain does not include one.
+The new project will be a sibling of `tutorials`.
 
 ```bash title=">_ Terminal"
-miden new miden-bank
-cd miden-bank
+cd tutorials/examples/miden-bank
+midenup install
+miden --version
+miden new ../../../miden-bank
+cd ../../../miden-bank
 ```
 
-This creates a workspace with the following structure:
+After configuring the toolchains below, the project will have this structure:
 
 ```text
 miden-bank/
 ├── contracts/                   # Smart contract code
+│   ├── rust-toolchain.toml      # Nightly Rust for contracts
 │   ├── counter-account/         # Example account contract (we'll replace this)
 │   └── increment-note/          # Example note script (we'll replace this)
 ├── integration/                 # Tests and deployment scripts
@@ -77,7 +62,7 @@ miden-bank/
 │   └── tests/                   # Test files
 ├── Cargo.toml                   # Workspace root
 ├── miden-toolchain.toml         # Miden toolchain specification
-└── rust-toolchain.toml          # Rust toolchain specification
+└── rust-toolchain.toml          # Stable Rust for integration tests
 ```
 
 The project follows Miden's design philosophy:
@@ -85,17 +70,44 @@ The project follows Miden's design philosophy:
 - **`contracts/`**: Your smart contract code (account components, note scripts, transaction scripts)
 - **`integration/`**: All on-chain interactions, deployment scripts, and tests
 
+### Configure native and contract builds
+
+Keep the generated `miden-toolchain.toml` at the project root. Check that it
+selects `0.17.0`. Copy both Rust toolchain files from `tutorials` so the
+integration crate uses Rust 1.100.1 and only contracts use nightly with the
+`wasm32-wasip2` target.
+
+```bash title=">_ Terminal"
+cp ../tutorials/rust-toolchain.toml rust-toolchain.toml
+cp ../tutorials/examples/miden-bank/contracts/rust-toolchain.toml contracts/rust-toolchain.toml
+```
+
+The generated integration crate targets the counter example. Use the bank's
+[integration manifest](https://github.com/0xMiden/tutorials/blob/main/examples/miden-bank/integration/Cargo.toml)
+and [helpers](https://github.com/0xMiden/tutorials/blob/main/examples/miden-bank/integration/src/helpers.rs)
+for the tests in this tutorial. Move the generated counter test and binary
+out of the integration crate because they depend on the original helpers.
+
+```bash title=">_ Terminal"
+bank=../tutorials/examples/miden-bank
+mv integration/tests/counter_test.rs integration/src/bin/increment_count.rs .
+cp "$bank/integration/Cargo.toml" integration/Cargo.toml
+cp "$bank/integration/src/helpers.rs" integration/src/helpers.rs
+cp "$bank/Cargo.lock" Cargo.lock
+```
+
 ## Step 2: Set Up the Bank Account Contract
 
-We'll replace the example `counter-account` with our `bank-account`. First, rename the directory:
+We'll replace the example `counter-account` with our `bank-account`. Rename the directory and copy the bank account's lockfile. The contracts are excluded from the native workspace, so each one needs its own `Cargo.lock` to reproduce the compiler's dependency set.
 
 ```bash title=">_ Terminal"
 mv contracts/counter-account contracts/bank-account
+cp ../tutorials/examples/miden-bank/contracts/bank-account/Cargo.lock contracts/bank-account/
 ```
 
 A contract is configured by three files: a minimal Cargo manifest, a Miden project manifest, and a Cargo build config.
 
-First, update the `Cargo.toml` inside `contracts/bank-account/`. Keep the generated `build.rs` and its build dependency; they prepare the package cache for Cargo and IDE builds:
+First, update the `Cargo.toml` inside `contracts/bank-account/`. Keep the generated `build.rs` and its build dependency. They prepare the package cache for Cargo and IDE builds.
 
 ```toml title="contracts/bank-account/Cargo.toml"
 [package]
@@ -249,8 +261,7 @@ Because contracts are excluded, your IDE (rust-analyzer) may not provide complet
 Let's verify everything compiles correctly:
 
 ```bash title=">_ Terminal"
-cd contracts/bank-account
-miden build --release
+(cd contracts/bank-account && miden build --release)
 ```
 
 <details>
@@ -263,7 +274,7 @@ miden build --release
 
 </details>
 
-The compiled output is stored in `target/miden/release/bank-account.masp`.
+The compiled output is stored in `contracts/bank-account/target/miden/release/bank-account.masp`.
 
 :::tip What's a .masp File?
 A `.masp` file is a Miden Assembly Package. It contains the compiled MASM (Miden Assembly) code and metadata needed to deploy and interact with your contract.

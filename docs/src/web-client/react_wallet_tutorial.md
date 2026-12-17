@@ -30,16 +30,15 @@ By the end of this tutorial, you will have a working wallet that can:
 
 ## Prerequisites
 
-- Node `v20` or greater
+- Node.js 20.19+ on the 20.x line or 22.12+ for the current Vite template
 - Familiarity with React and TypeScript
 - `yarn`
 
-:::note v0.17 testnet and fees
+:::note Testnet and fees
 
-A new wallet needs native fee tokens before sending assets. Request and claim a
-funding note from the testnet faucet, as described in the
-[fee setup](./setup_guide.md#network-and-fee-setup). Claim the returned
-note ID and wait for confirmation before sending.
+When fees are active, request a funding note for your wallet from the testnet
+faucet as described in the [fee setup](./setup_guide.md#network-and-fee-setup).
+Claim the returned note ID and wait for confirmation before sending assets.
 
 Select testnet in both the client and any external wallet adapter.
 
@@ -61,13 +60,13 @@ First, create a new Vite + React project and install the Miden React SDK.
 2. Install the Miden React SDK:
 
    ```bash
-   yarn add @miden-sdk/miden-sdk@0.17.1 @miden-sdk/react@0.17.0
+   yarn add @miden-sdk/miden-sdk@0.19.1 @miden-sdk/react@0.19.1
    ```
 
-3. Install the Vite integration and update `vite.config.ts`. The Miden plugin v0.17 supports Vite 5 and 6, so pin Vite 6 and its compatible React plugin even if the generator installed newer versions:
+3. Install the Miden plugin and WASM support, then update `vite.config.ts`.
 
    ```bash
-   yarn add -D vite@^6 @vitejs/plugin-react@^4 @miden-sdk/vite-plugin@0.17.0 vite-plugin-wasm
+   yarn add -D @miden-sdk/vite-plugin@0.19.1 vite-plugin-wasm
    ```
 
    ```ts
@@ -87,7 +86,7 @@ First, create a new Vite + React project and install the Miden React SDK.
 
    This Vite tutorial uses the main SDK entries throughout. Para and Turnkey import
    `SignerContext` from `@miden-sdk/react`; mixing it with `/lazy` creates separate
-   contexts in v0.17. Keep providers and hooks on the same entry.
+   contexts. Keep providers and hooks on the same entry.
 
 4. Configure the `MidenProvider` in your `main.tsx` file. The provider initializes the Miden client and makes it available to all child components:
 
@@ -115,6 +114,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
 The `MidenProvider` accepts a `config` object with the following options:
 
 - `rpcUrl`: The RPC endpoint to connect to (`"testnet"`, `"devnet"`, or a custom URL)
+- `network`: Set this to `'testnet'` when using a custom testnet RPC URL that does not identify the network.
 - `prover`: The prover to use (`"testnet"` for testnet delegated proving, or `"local"` for local proving)
 
 ---
@@ -687,7 +687,7 @@ function Wallet({ accountId }: { accountId: string }) {
 ## Running the Example
 
 The complete upstream wallet example lives in
-[`packages/react-sdk/examples/wallet` in the web-sdk v0.17.0 release](https://github.com/0xMiden/web-sdk/tree/v0.17.0/packages/react-sdk/examples/wallet).
+[`packages/react-sdk/examples/wallet` in the web-sdk v0.19.1 release](https://github.com/0xMiden/web-sdk/tree/v0.19.1/packages/react-sdk/examples/wallet).
 Follow that example's README for its workspace setup and select testnet in its
 provider configuration.
 
@@ -705,8 +705,7 @@ own accounts; the wallet UI above starts with an empty wallet that needs funding
 ### Resetting the MidenClientDB
 
 The Miden client stores account and note data in the browser's IndexedDB.
-Use a fresh store when upgrading from v0.16 to v0.17; persisted accounts, notes,
-and scripts are incompatible across these releases. To manually reset only
+Use a fresh store when upgrading. To manually reset only
 Miden databases on the current origin, stop the current client, close other tabs using it, and run:
 
 ```javascript
@@ -765,48 +764,30 @@ This unified interface means your wallet UI code works the same regardless of wh
 
 ---
 
-### External signer sessions in v0.17
+### External signer sessions
 
-The Para and Turnkey examples below import an **existing public testnet account**
-controlled by the selected signer. Pass its ID as `existingAccountId`. This uses
-`importAccountId` to avoid the new-account authentication-enum mismatch in React
-SDK v0.17.0. An API key or organization ID alone does not create that account.
+Wrap `MidenProvider` in the chosen signer provider. The SDK waits for the
+signer to connect and reuses its client when the same signer reconnects.
+Use one of the following integrations as `App.tsx`. In `main.tsx`, remove
+the `MidenProvider` import and wrapper from Step 1 and render `<App />`
+inside `React.StrictMode`. Each integration supplies its own provider.
 
-Use this shared wrapper in `SignerSession.tsx`. It mounts `MidenProvider` after
-connection and unmounts it on disconnect, so reconnecting creates a fresh client
-instead of calling v0.17.0's unavailable `setSignCb` method. Replace the original
-provider wrapper in `main.tsx` with the selected signer example; do not nest two
-`MidenProvider` instances.
-
-```tsx
-import type { ReactNode } from 'react';
-import { MidenProvider, useSigner } from '@miden-sdk/react';
-
-export function SignerSession({ children }: { children: ReactNode }) {
-  const signer = useSigner();
-  if (!signer?.isConnected) {
-    return <button onClick={signer?.connect}>Connect wallet</button>;
-  }
-  return (
-    <MidenProvider key={signer.storeName} config={{ rpcUrl: 'testnet' }}>
-      {children}
-    </MidenProvider>
-  );
-}
-```
+Para and Turnkey can derive a public account from the signer's key. To use
+an existing public testnet account controlled by the signer, pass its ID as
+`existingAccountId`. The provider forwards it as `importAccountId`.
 
 ### Para: EVM Wallet Integration
 
 [Para](https://docs.getpara.com/v2/introduction/welcome) provides a modal-based authentication flow that allows users to sign in with their EVM wallets (MetaMask, WalletConnect, etc.).
 
-Use `@miden-sdk/para-react@0.17.0` with the 0.17 SDK packages.
+Use `@miden-sdk/para-react@0.19.1` with the 0.19 SDK packages.
 Provide a Para API key for the selected environment.
 
 Install the adapter and its peer dependencies:
 
 ```bash
-yarn add @miden-sdk/para-react@0.17.0 @miden-sdk/para@0.17.0 @getpara/react-sdk-lite@^3.18.0 @getpara/web-sdk@^3.18.0 @tanstack/react-query@^5
-yarn add -D vite-plugin-node-polyfills@^0.24.0
+yarn add @miden-sdk/para-react@0.19.1 @miden-sdk/para@0.19.1 @getpara/react-sdk-lite@^3.18.0 @getpara/web-sdk@^3.18.0 @tanstack/react-query@^5
+yarn add -D vite-plugin-node-polyfills
 ```
 
 In `vite.config.ts`, import `paraVitePlugin` from `@miden-sdk/para-react/vite`
@@ -818,15 +799,14 @@ once in `src/main.tsx` for the connection modal.
 
 ```tsx
 import { ParaSignerProvider } from '@miden-sdk/para-react';
-import { useSigner } from '@miden-sdk/react';
-import { SignerSession } from './SignerSession';
+import { MidenProvider, useSigner } from '@miden-sdk/react';
 
-function App({ existingAccountId }: { existingAccountId: string }) {
+export default function App({ existingAccountId }: { existingAccountId?: string }) {
   return (
     <ParaSignerProvider apiKey="your-api-key" environment="PRODUCTION" importAccountId={existingAccountId}>
-      <SignerSession>
+      <MidenProvider config={{ rpcUrl: 'testnet' }}>
         <Wallet />
-      </SignerSession>
+      </MidenProvider>
     </ParaSignerProvider>
   );
 }
@@ -861,28 +841,27 @@ function Wallet() {
 
 [Turnkey](https://turnkey.com/) provides programmatic key management, giving your application full control over the authentication flow.
 
-Use `@miden-sdk/turnkey-react@0.17.0` with the 0.17 SDK packages.
+Use `@miden-sdk/turnkey-react@0.19.1` with the 0.19 SDK packages.
 Create a Turnkey organization and pass its ID in `config`.
 
 Install the adapter and its peer dependencies:
 
 ```bash
-yarn add @miden-sdk/turnkey-react@0.17.0 @miden-sdk/turnkey@0.17.0 @turnkey/core@^1.8.2 @turnkey/react-wallet-kit@^1.6.2 @turnkey/sdk-browser@^5.13.4
+yarn add @miden-sdk/turnkey-react@0.19.1 @miden-sdk/turnkey@0.19.1 @turnkey/core@^1.8.2 @turnkey/react-wallet-kit@^1.6.2 @turnkey/sdk-browser@^5.13.4
 ```
 
 **Integration:**
 
 ```tsx
 import { TurnkeySignerProvider } from '@miden-sdk/turnkey-react';
-import { useSigner } from '@miden-sdk/react';
-import { SignerSession } from './SignerSession';
+import { MidenProvider, useSigner } from '@miden-sdk/react';
 
-function App({ existingAccountId }: { existingAccountId: string }) {
+export default function App({ existingAccountId }: { existingAccountId?: string }) {
   return (
     <TurnkeySignerProvider config={{ defaultOrganizationId: "your-organization-id" }} importAccountId={existingAccountId}>
-      <SignerSession>
+      <MidenProvider config={{ rpcUrl: 'testnet' }}>
         <Wallet />
-      </SignerSession>
+      </MidenProvider>
     </TurnkeySignerProvider>
   );
 }
@@ -921,7 +900,7 @@ The `useTurnkeySigner()` hook is available for advanced use cases where you need
 **Installation:**
 
 ```bash
-yarn add @miden-sdk/miden-wallet-adapter-react@0.17.0 @miden-sdk/miden-wallet-adapter-base@0.17.0
+yarn add @miden-sdk/miden-wallet-adapter-react@0.19.1 @miden-sdk/miden-wallet-adapter-base@0.19.1
 ```
 
 **Usage:**
@@ -929,15 +908,14 @@ yarn add @miden-sdk/miden-wallet-adapter-react@0.17.0 @miden-sdk/miden-wallet-ad
 ```tsx
 import { MidenFiSignerProvider } from '@miden-sdk/miden-wallet-adapter-react';
 import { WalletAdapterNetwork } from '@miden-sdk/miden-wallet-adapter-base';
-import { useSigner } from '@miden-sdk/react';
-import { SignerSession } from './SignerSession';
+import { MidenProvider, useSigner } from '@miden-sdk/react';
 
-function App() {
+export default function App() {
   return (
     <MidenFiSignerProvider network={WalletAdapterNetwork.Testnet}>
-      <SignerSession>
+      <MidenProvider config={{ rpcUrl: 'testnet' }}>
         <Wallet />
-      </SignerSession>
+      </MidenProvider>
     </MidenFiSignerProvider>
   );
 }
@@ -977,23 +955,16 @@ If you need to integrate with a different signing service, you can build your ow
 Pass your service initializer as `initializeSigningService`. It must return the ID
 of an existing public account on testnet, its serialized public key commitment,
 and a callback that signs the SDK's serialized signing inputs. The callback must
-verify the requested public key before signing. Account creation and deployment
-belong to the signing service in this example: `importAccountId` imports that
-account instead of rebuilding it with a new seed. This also avoids the new-account
-auth-enum mismatch in the published React SDK v0.17.0.
+verify the requested public key before signing. The signing service manages the account.
+`importAccountId` lets the provider import it on connection.
 
-Keep a non-null context while disconnected so `useSigner()` can expose `connect`
-and `MidenProvider` waits for the signer. In v0.17, `accountConfig` is only read
-when connected, although its TypeScript type is non-nullable; the assertion below
-reflects that runtime guard. Import WASM classes from the core SDK and await
+Keep a non-null context while disconnected so `useSigner()` can expose `connect`.
+`MidenProvider` reads `accountConfig` only when connected. The assertion below
+reflects that guard. Import WASM classes from the core SDK and await
 `MidenClient.ready()` before constructing them.
 
-The keyed fragment remounts the child `MidenProvider` after each connection.
-This avoids v0.17.0's reconnect path, which calls an unavailable `setSignCb`
-method. The account-specific store name stays the same, preserving local data.
-
 ```tsx
-import { Fragment, useState, useRef, useCallback, useMemo, type ReactNode } from 'react';
+import { useState, useRef, useCallback, useMemo, type ReactNode } from 'react';
 import {
   SignerContext,
   type SignerContextValue,
@@ -1021,7 +992,6 @@ export function CustomSignerProvider({
 }: CustomSignerProviderProps) {
   const service = useRef<SigningService | null>(null);
   const [accountConfig, setAccountConfig] = useState<SignerAccountConfig | null>(null);
-  const [connection, setConnection] = useState(0);
 
   const connect = useCallback(async () => {
     await MidenClient.ready();
@@ -1032,7 +1002,6 @@ export function CustomSignerProvider({
       storageMode: AccountStorageMode.public(),
       importAccountId: connected.accountId,
     });
-    setConnection((previous) => previous + 1);
   }, [initializeSigningService]);
 
   const disconnect = useCallback(async () => {
@@ -1049,7 +1018,7 @@ export function CustomSignerProvider({
 
   const signerContext = useMemo<SignerContextValue>(() => ({
     signCb,
-    // v0.17 only reads this field when isConnected is true.
+    // MidenProvider reads this field only when isConnected is true.
     accountConfig: accountConfig!,
     storeName: accountConfig ? `custom_${accountConfig.importAccountId}` : 'custom',
     name: 'CustomSigner',
@@ -1060,7 +1029,7 @@ export function CustomSignerProvider({
 
   return (
     <SignerContext.Provider value={signerContext}>
-      <Fragment key={connection}>{children}</Fragment>
+      {children}
     </SignerContext.Provider>
   );
 }
@@ -1085,5 +1054,5 @@ The `SignerContextValue` interface requires:
 Now that you've built a React wallet, explore these related topics:
 
 - [Creating Multiple Notes in a Single Transaction](./creating_multiple_notes_tutorial.md) - Learn about batch operations
-- [Miden React SDK Reference](https://github.com/0xMiden/web-sdk/tree/v0.17.0/packages/react-sdk) - Full API documentation
+- [Miden React SDK Reference](https://github.com/0xMiden/web-sdk/tree/v0.19.1/packages/react-sdk) - Full API documentation
 - [Miden Documentation](https://docs.miden.xyz/) - Core Miden concepts

@@ -7,7 +7,7 @@ sidebar_position: 3.5
 
 _Using the Miden client in Rust to mint a non-fungible asset and transfer it between wallets_
 
-For toolchain requirements and shared fee helpers, see the [Rust client setup](./index.md#running-the-v017-examples).
+For toolchain requirements and shared fee helpers, see the [Rust client setup](./index.md#running-the-examples).
 
 ## Overview
 
@@ -24,7 +24,7 @@ As in [Mint, Consume, and Create Notes](./mint_consume_create_tutorial.md), rece
 
 ## Prerequisites
 
-Follow the [v0.17 Rust setup](./index.md#running-the-v017-examples) in a clone of this repository. This tutorial uses its pinned dependencies and shared client helpers. Testnet is the verified network for this example.
+Follow the [Rust setup](./index.md#running-the-examples) in a clone of this repository. This tutorial uses its pinned dependencies and shared client helpers. The example targets testnet by default.
 
 The following snippets walk through `rust-client/src/bin/nft_mint_transfer.rs` in execution order. They belong inside the same `main()` function and share its variables; the [complete example](#summary) includes the imports and function wrapper.
 
@@ -164,7 +164,7 @@ let mint_request = Note::new(
 let request_note_id = mint_request.id();
 ```
 
-In v0.17, `MintNote::builder()` adds a network-account target attachment for public faucets. This example uses a user faucet authenticated by a signature, so it constructs the request with the standard MINT script and storage without that attachment. Otherwise, publishing the request attempts to query a network fee policy that this user faucet does not have.
+`MintNote::builder()` adds a network-account target attachment for public faucets. This example uses a user faucet authenticated by a signature, so it constructs the request with the standard MINT script and storage without that attachment. Otherwise, publishing the request attempts to query a network fee policy that this user faucet does not have.
 
 Alice signs a transaction publishing the MINT request. Track the future P2ID note and wait for the request to commit before the faucet consumes it. The faucet signs that second transaction and creates Alice's NFT-bearing note:
 

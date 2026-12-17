@@ -49,7 +49,11 @@ export function AppProviders({ children }: { children: ReactNode }) {
             autoConnect
           >
             <MidenProvider
-              config={{ rpcUrl: MIDEN_RPC_URL, prover: MIDEN_PROVER }}
+              config={{
+                rpcUrl: MIDEN_RPC_URL,
+                network: MIDEN_NETWORK === "local" ? undefined : MIDEN_NETWORK,
+                prover: MIDEN_PROVER,
+              }}
               loadingComponent={
                 <div className="loading">Loading Miden WASM...</div>
               }

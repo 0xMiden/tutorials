@@ -5,7 +5,7 @@ sidebar_position: 2
 
 # Miden Node Setup Tutorial
 
-The v0.17 client tutorials connect to public Miden testnet by default, so no local
+The Rust and Web client tutorials connect to public Miden testnet by default, so no local
 node is required. You can also configure them to use your own network.
 
 ## Connecting to the public networks
@@ -23,9 +23,10 @@ The tutorial runner selects testnet by default:
 yarn tutorials
 ```
 
-Testnet transactions pay fees in the native asset. The examples fund new accounts
-from the public faucet before their first transaction. Use fresh local stores and
-reassemble MASM sources when migrating from an earlier release.
+Use a node compatible with the v0.19 SDKs. After syncing, the examples check
+the verification base fee. If it is nonzero, they request a public P2ID note
+from the faucet and consume it to fund each new account with the native asset.
+Use fresh local stores and reassemble MASM sources when upgrading.
 
 ## Running a local network
 

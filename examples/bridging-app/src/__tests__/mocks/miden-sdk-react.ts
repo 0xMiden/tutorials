@@ -196,7 +196,9 @@ export const useMiden = vi.fn(() => ({
   sync: vi.fn(),
   runExclusive: vi.fn(async <T>(fn: () => Promise<T>) => fn()),
   prover: null,
+  hasSigner: false,
   signerAccountId: null,
+  clientStoreName: null,
   signerConnected: null,
 }));
 

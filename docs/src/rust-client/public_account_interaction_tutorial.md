@@ -7,7 +7,7 @@ sidebar_position: 5
 
 _Using the Miden client in Rust to interact with public smart contracts on Miden_
 
-For toolchain requirements and shared fee helpers, see the [Rust client setup](./index.md#running-the-v017-examples).
+For toolchain requirements and shared fee helpers, see the [Rust client setup](./index.md#running-the-examples).
 
 ## Overview
 
@@ -38,7 +38,7 @@ From the parent directory of your `tutorials` clone, create a sibling Cargo proj
 ```bash
 cargo new miden-public-account-interaction
 cd miden-public-account-interaction
-rustup override set 1.98.1
+rustup override set 1.100.1
 cp ../tutorials/rust-client/Cargo.lock Cargo.lock
 ```
 
@@ -48,9 +48,9 @@ Add the following dependencies to your `Cargo.toml` file:
 [dependencies]
 # Clone tutorials next to this Cargo project (see Rust client setup).
 rust-client = { path = "../tutorials/rust-client" }
-miden-client = { version = "=0.17.2", features = ["testing", "tonic"] }
-miden-client-sqlite-store = { version = "=0.17.2", package = "miden-client-sqlite-store" }
-miden-protocol = { version = "=0.17.1" }
+miden-client = { version = "=0.19.1", features = ["testing", "tonic"] }
+miden-client-sqlite-store = { version = "=0.19.1", package = "miden-client-sqlite-store" }
+miden-protocol = { version = "=0.19.0" }
 rand = { version = "0.10" }
 tokio = { version = "1.48", features = ["rt-multi-thread", "net", "macros", "fs"] }
 

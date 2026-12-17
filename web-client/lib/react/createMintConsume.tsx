@@ -45,7 +45,7 @@ function CreateMintConsumeInner() {
     console.log('Alice ID:', alice.id().toString());
     await fundAccount(alice);
 
-    // v0.17 faucets include BasicWallet, so they can receive fee funding.
+    // Faucets include BasicWallet, so they can receive fee funding.
     const faucet = await createFaucet({
       tokenSymbol: 'MID',
       decimals: 8,

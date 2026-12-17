@@ -2,12 +2,11 @@
 
 The goal of this repository is to provide clear and practical examples for interacting with the **Miden Rollup**. These examples are designed to ensure a smooth onboarding experience for developers exploring Miden's capabilities.
 
-The tutorials target **Miden v0.17**: Rust client 0.17.2, protocol 0.17.1,
-Web SDK 0.17.1, and React SDK 0.17.0. Run `yarn tutorials` against testnet,
-or `TUTORIAL_NETWORK=devnet yarn tutorials` against devnet. Start with fresh
-client databases when upgrading from v0.16. The bank example uses Miden
-toolchain 0.17.0 and contract SDK `miden` 0.15.0; see its
-[build instructions](examples/miden-bank/README.md).
+The tutorials target **Miden v0.19** with Rust client and SQLite store 0.19.1,
+protocol 0.19.0, and Web and React SDKs 0.19.1. Run `yarn tutorials` against
+testnet or `TUTORIAL_NETWORK=devnet yarn tutorials` against devnet. Use fresh
+client databases when upgrading. The bank contracts use Miden toolchain 0.17.0
+and contract SDK `miden` 0.15.0. See the [bank build instructions](examples/miden-bank/README.md).
 
 This repository is organized into several parts:
 
@@ -19,6 +18,13 @@ This repository is organized into several parts:
 
 ## Documentation
 
-The documentation (tutorials) in the `docs` folder is built using Docusaurus and is automatically absorbed into the main [miden-docs](https://github.com/0xMiden/miden-docs) repository for the main documentation website. Changes to the `next` branch trigger an automated deployment workflow. The docs folder requires npm packages to be installed before building.
+[0xMiden/docs](https://github.com/0xMiden/docs) imports the tutorials from
+`docs/src` on `main`. Build the Docusaurus preview and compile the Rust examples
+in the Markdown files starting at the repository root.
 
-The documentation folder is also a Rust crate. Run `cargo test --doc` inside `docs/` to check the Rust examples in the tutorial markdowns.
+```bash
+cd docs
+npm ci
+npm run build:dev
+cargo test --doc --release --locked -- --test-threads=1
+```

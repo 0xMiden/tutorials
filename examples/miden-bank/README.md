@@ -12,6 +12,7 @@ Use `--release`: compiler 0.11.0 cannot lower the SDK's asset-composition enum
 in this contract's development build (`cf.switch`); release optimization handles it.
 
 ```bash
+midenup install
 miden --version
 (cd contracts/bank-account && miden build --release)
 (cd contracts/deposit-note && miden build --release)
@@ -27,16 +28,24 @@ cargo test -p integration
 
 ## Prerequisites
 
-- Rust (nightly, configured via `rust-toolchain.toml`)
-- [Miden CLI](https://docs.miden.xyz/builder/get-started/) (`midenup`)
+- Rust 1.100.1 for native builds and `nightly-2026-09-01` for contracts
+- [Miden CLI](https://docs.miden.xyz/builder/get-started/) (`midenup` 1.3.0 or later)
 
-The workspace selects Miden toolchain 0.17.0 (compiler 0.11.0), contract SDK
-`miden` 0.15.0, and protocol/client 0.17. Use a fresh client database and rebuilt
-contract packages when upgrading from 0.16.
+The repository's `rust-toolchain.toml` selects Rust 1.100.1 for the integration
+crate, which uses client and SQLite store 0.19.1 and protocol 0.19.0.
+`contracts/rust-toolchain.toml` selects nightly with the `wasm32-wasip2` target.
+The bank's `miden-toolchain.toml` selects Miden toolchain 0.17.0 (compiler 0.11.0)
+for contract SDK `miden` 0.15.0. Use a fresh client database and rebuild the
+contract packages when upgrading.
 
 ## Testnet and fees
 
-The `initialize` and `deposit` binaries target testnet. Each binary prints its new account ID and waits for a public P2ID containing native testnet tokens. Request the standard amount from the testnet faucet for that ID while the binary runs. The helper consumes the funding note, waits for commitment, and then continues. The bank includes `BasicWallet` so it can receive this note. No faucet request is made automatically.
+Run `cargo run --bin initialize` on testnet. Keep the same store and keystore,
+then pass the hexadecimal bank ID it prints to `cargo run --bin deposit -- <BANK_ACCOUNT_ID>`.
+When prompted, request a public P2ID from the testnet faucet for the displayed
+account ID. The helper consumes the note and waits for commitment. Initialization
+skips funding if fees are zero. The depositor still needs native tokens for the
+deposit. Neither binary makes an automatic faucet request.
 
 The deposit binary attaches 1,000 native base units to the deposit note. Both binaries wait for the transactions to be committed and verify the resulting storage before reporting success. The native development profile enables optimizations so local proving stays within the network reference-block window.
 

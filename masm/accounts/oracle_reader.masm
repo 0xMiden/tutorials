@@ -22,9 +22,8 @@ pub proc get_price()
     padw padw padw
     # => [pad(28)]
 
-    # requested pair: faucet ID prefix/suffix, amount `0`.
-    push.0.0.{pair_suffix}.{pair_prefix}
-    # => [pair_prefix, pair_suffix, amount, 0, pad(28)]
+    push.{pair_key}
+    # => [PAIR_KEY, pad(28)]
 
     # this is the procedure root of the `get_median` procedure.
     push.{get_median_proc_root}
@@ -35,7 +34,7 @@ pub proc get_price()
     # => [oracle_id_suffix, oracle_id_prefix, GET_MEDIAN_HASH, foreign_procedure_inputs(16), pad(16)]
 
     exec.tx::execute_foreign_procedure
-    # => [is_tracked, median_price, amount, pad(29)]
+    # => [num_publishers, median_price, decimals, last_updated, pad(28)]
 
     dropw dropw dropw dropw
     # => [pad(16)]

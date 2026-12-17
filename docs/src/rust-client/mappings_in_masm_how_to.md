@@ -7,7 +7,7 @@ sidebar_position: 10
 
 _Using mappings in Miden assembly for storing key value pairs_
 
-For toolchain requirements and shared fee helpers, see the [Rust client setup](./index.md#running-the-v017-examples).
+For toolchain requirements and shared fee helpers, see the [Rust client setup](./index.md#running-the-examples).
 
 ## Overview
 
@@ -184,7 +184,7 @@ From the parent directory of your `tutorials` clone, create a sibling Cargo proj
 ```bash
 cargo new miden-mappings
 cd miden-mappings
-rustup override set 1.98.1
+rustup override set 1.100.1
 cp ../tutorials/rust-client/Cargo.lock Cargo.lock
 ```
 
@@ -193,9 +193,9 @@ Add these dependencies and the development profile to your `Cargo.toml`:
 ```toml
 [dependencies]
 rust-client = { path = "../tutorials/rust-client" }
-miden-client = { version = "=0.17.2", features = ["testing", "tonic"] }
-miden-client-sqlite-store = { version = "=0.17.2", package = "miden-client-sqlite-store" }
-miden-protocol = { version = "=0.17.1" }
+miden-client = { version = "=0.19.1", features = ["testing", "tonic"] }
+miden-client-sqlite-store = { version = "=0.19.1", package = "miden-client-sqlite-store" }
+miden-protocol = { version = "=0.19.0" }
 rand = { version = "0.10" }
 tokio = { version = "1.48", features = ["rt-multi-thread", "net", "macros", "fs"] }
 
@@ -263,7 +263,7 @@ async fn main() -> Result<(), ClientError> {
         std::fs::read_to_string("../tutorials/masm/accounts/mapping_example_contract.masm")
             .unwrap();
 
-    // Storage slots are named in v0.17; the component only needs its mapping slot.
+    // The component only needs its named mapping slot.
     let storage_map = StorageMap::new();
     let map_slot_name =
         StorageSlotName::new("miden::tutorials::mapping::map").expect("valid slot name");

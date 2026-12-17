@@ -218,7 +218,13 @@ test result: ok. 1 passed; 0 failed; 0 ignored
 </details>
 
 :::note Live network bins
-The repository also ships `cargo run --bin initialize` and `cargo run --bin deposit` (under `examples/miden-bank/integration/src/bin/`) for exercising the same flow against a live testnet node. The deposit bin attaches 1,000 native base units, and both binaries wait for actual transaction commitment before reporting success. Testnet charges fees: each binary prints the new account ID and waits for a public native-token P2ID. Request funding for that ID from the testnet faucet while it waits; the helper consumes the funding note before proceeding. The MockChain tests above verify initialization, deposit, and withdrawal without external funding.
+The companion repository includes `initialize` and `deposit` in
+`examples/miden-bank/integration/src/bin/`. On testnet, run `cargo run --bin initialize`
+and use the hexadecimal bank ID it prints in `cargo run --bin deposit -- <BANK_ACCOUNT_ID>`.
+Keep the bank's keystore for the deposit. When prompted, request a public P2ID
+for the displayed account from the testnet faucet. The depositor needs 1,000
+native base units plus any fees. Both binaries wait for commitment.
+The MockChain tests above verify initialization, deposit, and withdrawal without external funding.
 :::
 
 ## Summary: All Components

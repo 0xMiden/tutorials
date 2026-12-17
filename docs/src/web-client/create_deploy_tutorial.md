@@ -7,7 +7,7 @@ import { CodeSdkTabs } from '@site/src/components';
 
 _Using the Miden client in TypeScript to create accounts and deploy faucets_
 
-:::note v0.17 setup
+:::note Network and fee setup
 
 Follow the [network and fee setup](./setup_guide.md#network-and-fee-setup)
 and copy the shared support files imported by the complete example.
@@ -65,8 +65,8 @@ It is useful to think of notes on Miden as "cryptographic cashier's checks" that
 3. Install the Miden SDK:
 
 <CodeSdkTabs example={{
-  react: { code: `yarn add @miden-sdk/react@0.17.0 @miden-sdk/miden-sdk@0.17.1` },
-  typescript: { code: `yarn add @miden-sdk/miden-sdk@0.17.1` },
+  react: { code: `yarn add @miden-sdk/react@0.19.1 @miden-sdk/miden-sdk@0.19.1` },
+  typescript: { code: `yarn add @miden-sdk/miden-sdk@0.19.1` },
 }} reactFilename="" tsFilename="" />
 
 The current Next.js template uses Turbopack by default. These SDK examples use the webpack configuration from the setup guide, so update both scripts in `package.json`:
@@ -155,7 +155,7 @@ export async function createMintConsume(): Promise<void> {
 }` },
 }} reactFilename="lib/react/createMintConsume.tsx" tsFilename="lib/createMintConsume.ts" />
 
-> Since we will be handling proof generation in the browser, it will be slower than proof generation handled by the Rust client. Check out the [tutorial on delegated proving](./creating_multiple_notes_tutorial.md#what-is-delegated-proving) to speed up proof generation in the browser.
+> Both examples use [delegated proving](./creating_multiple_notes_tutorial.md#what-is-delegated-proving) on testnet. You can also [configure local proving](./setup_guide.md#network-and-fee-setup) in the browser.
 
 ## Step 3: Create the User Interface
 
@@ -352,7 +352,7 @@ function CreateMintConsumeInner() {
 ..console.log('Alice ID:', alice.id().toString());
 ..await fundAccount(alice);
 
-..// v0.17 faucets include BasicWallet, so they can receive fee funding.
+..// Faucets include BasicWallet, so they can receive fee funding.
 ..const faucet = await createFaucet({
 ...tokenSymbol: 'MID',
 ...decimals: 8,
@@ -414,7 +414,7 @@ export async function createMintConsume(): Promise<void> {
 .});
 .console.log('Alice ID:', alice.id().toString());
 
-.// 3. Create our own fungible faucet. SDK v0.17 includes BasicWallet,
+.// 3. Create our own fungible faucet. The SDK includes BasicWallet,
 .// allowing both accounts to consume native fee funding before minting MID.
 .console.log('Creating faucet…');
 .const faucet = await client.accounts.create({

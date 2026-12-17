@@ -25,7 +25,7 @@ export async function createMintConsume(): Promise<void> {
   });
   console.log('Alice ID:', alice.id().toString());
 
-  // 3. Create our own fungible faucet. SDK v0.17 includes BasicWallet,
+  // 3. Create our own fungible faucet. The SDK includes BasicWallet,
   // allowing both accounts to consume native fee funding before minting MID.
   console.log('Creating faucet…');
   const faucet = await client.accounts.create({

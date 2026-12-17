@@ -7,7 +7,7 @@ import { CodeSdkTabs } from '@site/src/components';
 
 _Using unauthenticated notes for optimistic note consumption with the Miden client_
 
-:::note v0.17 setup
+:::note Network and fee setup
 
 Follow the [network and fee setup](./setup_guide.md#network-and-fee-setup)
 and copy the shared support files imported by the complete example.
@@ -86,8 +86,8 @@ This tutorial assumes you have a basic understanding of Miden assembly. To quick
 3. Install the Miden SDK:
 
 <CodeSdkTabs example={{
-  react: { code: `yarn add @miden-sdk/react@0.17.0 @miden-sdk/miden-sdk@0.17.1` },
-  typescript: { code: `yarn add @miden-sdk/miden-sdk@0.17.1` },
+  react: { code: `yarn add @miden-sdk/react@0.19.1 @miden-sdk/miden-sdk@0.19.1` },
+  typescript: { code: `yarn add @miden-sdk/miden-sdk@0.19.1` },
 }} reactFilename="" tsFilename="" />
 
 The current Next.js template uses Turbopack by default. Use the webpack configuration from the setup guide and update both scripts in `package.json`:
