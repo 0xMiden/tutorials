@@ -1,0 +1,26 @@
+use bank_account
+use miden::protocol::active_note
+use miden::protocol::asset
+use {ASSET_SIZE} from miden::protocol::asset
+
+# Up to 16 assets, each occupying two words.
+@note_script
+@locals(128)
+pub proc main()
+    locaddr.0 exec.active_note::remove_all_assets
+    dup neq.0 assert.err="deposit needs assets"
+
+    # Count down. The remaining count lives just below the 16-element call frame.
+    dup neq.0
+    while.true
+        sub.1
+        padw push.0.0
+        dup.6 mul.ASSET_SIZE locaddr.0 add exec.asset::load
+        exec.active_note::get_sender
+        # [suffix, prefix, ID, VALUE, pad(6), remaining]
+        call.bank_account::deposit
+        dropw dropw dropw dropw
+        dup neq.0
+    end
+    drop
+end

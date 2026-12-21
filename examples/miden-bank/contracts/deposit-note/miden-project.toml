@@ -3,11 +3,10 @@ name = "deposit-note"
 version = "0.1.0"
 
 [lib]
-path = "src/lib.rs"
+path = "deposit_note.masm"
 kind = "note"
-namespace = "miden:deposit-note/miden-deposit-note@0.1.0"
+namespace = "deposit_note"
 
 [dependencies]
-miden-core = "*"
-miden-protocol = "*"
-bank-account = { path = "../bank-account" }
+miden-protocol = { version = "0.17.2", linkage = "dynamic" }
+bank-account = { version = "0.1.0", linkage = "dynamic" }

@@ -6,27 +6,20 @@
 //!
 //! # Usage
 //! ```bash
-//! cargo run --bin initialize
+//! cargo run --locked --bin initialize
 //! ```
 //!
 //! # Output
 //! Prints the bank account ID that should be used for subsequent deposits.
 
+use integration::bank::{bank_package, script_package};
 use integration::helpers::{
-    build_project_in_dir, build_tx_script_from_package, create_account_from_package, setup_client,
+    build_tx_script_from_package, create_account_from_package, setup_client,
     wait_for_native_funding, wait_for_transaction, AccountCreationConfig, ClientSetup,
 };
 
 use anyhow::{Context, Result};
-use miden_client::{
-    account::{
-        component::{InitStorageData, StorageValueName},
-        StorageSlotName,
-    },
-    transaction::TransactionRequestBuilder,
-    Word,
-};
-use std::{path::Path, sync::Arc};
+use miden_client::{account::StorageSlotName, transaction::TransactionRequestBuilder};
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -46,38 +39,14 @@ async fn main() -> Result<()> {
 
     // Build contracts
     println!("\nBuilding contracts...");
-    let bank_package = Arc::new(
-        build_project_in_dir(Path::new("../contracts/bank-account"), true)
-            .context("Failed to build bank account contract")?,
-    );
-    println!("  ✓ Bank account contract built");
+    let bank_package = bank_package()?;
+    let init_tx_script_package = script_package("init-tx-script", &bank_package)?;
 
-    let init_tx_script_package = Arc::new(
-        build_project_in_dir(Path::new("../contracts/init-tx-script"), true)
-            .context("Failed to build init transaction script")?,
-    );
-    println!("  ✓ Init transaction script built");
-
-    // Create the bank account. The `initialized` value slot has no schema default, so it must
-    // be seeded (here with a zero Word = uninitialized) or `from_package` errors with
-    // `InitValueNotProvided`; the `balances` map defaults to empty.
-    println!("\nCreating bank account...");
-    let initialized_slot =
-        StorageSlotName::new("bank_account::bank::initialized").context("Valid slot name")?;
-    let mut init_storage_data = InitStorageData::default();
-    init_storage_data.insert_value(
-        StorageValueName::from_slot_name(&initialized_slot),
-        Word::default(),
-    )?;
-    let bank_cfg = AccountCreationConfig {
-        init_storage_data,
-        ..Default::default()
-    };
-
-    let bank_account =
-        create_account_from_package(&mut client, keystore, bank_package.clone(), bank_cfg)
-            .await
-            .context("Failed to create bank account")?;
+    let initialized_slot = StorageSlotName::new(integration::bank::INITIALIZED)?;
+    let bank_cfg = AccountCreationConfig::default();
+    let bank_account = create_account_from_package(&mut client, keystore, bank_package, bank_cfg)
+        .await
+        .context("Failed to create bank account")?;
 
     println!("  ✓ Bank account created");
     println!("  Bank Account ID: {}", bank_account.id().to_hex());
@@ -119,7 +88,7 @@ async fn main() -> Result<()> {
     println!("  {}", bank_account.id().to_hex());
     println!("\nTo make a deposit, run:");
     println!(
-        "  cargo run --bin deposit -- {}",
+        "  cargo run --locked --bin deposit -- {}",
         bank_account.id().to_hex()
     );
 

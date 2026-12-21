@@ -6,7 +6,7 @@
 //!
 //! # Usage
 //! ```bash
-//! cargo run --bin deposit -- <BANK_ACCOUNT_ID>
+//! cargo run --locked --bin deposit -- <BANK_ACCOUNT_ID>
 //! ```
 //!
 //! # Arguments
@@ -14,13 +14,13 @@
 //!
 //! # Example
 //! ```bash
-//! cargo run --bin deposit -- 0x1234567890abcdef...
+//! cargo run --locked --bin deposit -- 0x1234567890abcdef...
 //! ```
 
+use integration::bank::{bank_package, script_package};
 use integration::helpers::{
-    build_project_in_dir, create_basic_wallet_account, create_note_from_package, setup_client,
-    wait_for_native_funding, wait_for_transaction, AccountCreationConfig, ClientSetup,
-    NoteCreationConfig,
+    create_basic_wallet_account, create_note_from_package, setup_client, wait_for_native_funding,
+    wait_for_transaction, AccountCreationConfig, ClientSetup, NoteCreationConfig,
 };
 
 use anyhow::{bail, Context, Result};
@@ -29,9 +29,8 @@ use miden_client::{
     asset::FungibleAsset,
     note::NoteAssets,
     transaction::TransactionRequestBuilder,
-    Word,
 };
-use std::{env, path::Path, sync::Arc};
+use std::env;
 
 /// Default deposit amount (in base units)
 const DEFAULT_DEPOSIT_AMOUNT: u64 = 1000;
@@ -46,7 +45,7 @@ async fn main() -> Result<()> {
         bail!(
             "Usage: {} <BANK_ACCOUNT_ID>\n\n\
              Example: {} 0x1234567890abcdef...\n\n\
-             Run 'cargo run --bin initialize' first to get a bank account ID.",
+             Run 'cargo run --locked --bin initialize' first to get a bank account ID.",
             args[0],
             args[0]
         );
@@ -83,7 +82,7 @@ async fn main() -> Result<()> {
         None => {
             bail!(
                 "Bank account {} not found in client.\n\
-                 Make sure you've run 'cargo run --bin initialize' first.",
+                 Make sure you've run 'cargo run --locked --bin initialize' first.",
                 bank_account_id.to_hex()
             );
         }
@@ -91,10 +90,7 @@ async fn main() -> Result<()> {
 
     // Build contracts
     println!("\nBuilding deposit note contract...");
-    let deposit_note_package = Arc::new(
-        build_project_in_dir(Path::new("../contracts/deposit-note"), true)
-            .context("Failed to build deposit note contract")?,
-    );
+    let deposit_note_package = script_package("deposit-note", &bank_package()?)?;
     println!("  ✓ Deposit note contract built");
 
     // Create the sender account, then receive funding before publishing its deposit.
@@ -124,7 +120,7 @@ async fn main() -> Result<()> {
     );
     let deposit_note = create_note_from_package(
         &mut client,
-        deposit_note_package.clone(),
+        deposit_note_package,
         sender_account.id(),
         NoteCreationConfig {
             assets: NoteAssets::new(vec![deposit_asset.into()])?,
@@ -170,14 +166,11 @@ async fn main() -> Result<()> {
         .get_account(bank_account_id)
         .await?
         .context("Bank missing after deposit")?;
-    let key = deposit_asset.to_id_word();
-    let depositor_key = StorageMapKey::new(Word::from([
-        sender_account.id().prefix().as_felt(),
-        sender_account.id().suffix(),
-        key[3],
-        key[2],
-    ]));
-    let balances_slot = StorageSlotName::new("bank_account::bank::balances")?;
+    let depositor_key = StorageMapKey::new(integration::bank::balance_key(
+        sender_account.id(),
+        deposit_asset,
+    ));
+    let balances_slot = StorageSlotName::new(integration::bank::BALANCES)?;
     let balance = bank.storage().get_map_item(&balances_slot, depositor_key)?;
     anyhow::ensure!(
         balance[0].as_canonical_u64() == DEFAULT_DEPOSIT_AMOUNT,

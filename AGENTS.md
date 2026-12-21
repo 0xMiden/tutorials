@@ -2,7 +2,7 @@
 
 ## Repo layout
 - `docs/`: Docusaurus tutorials plus a Rust crate for doctesting tutorial markdown.
-- `examples/`: Complete example projects built with the Miden Rust compiler.
+- `examples/`: Complete example projects, including Miden Bank in MASM.
 - `rust-client/`: Rust examples that use the Miden client crates.
 - `web-client/`: Next.js 15 app for browser examples.
 - `masm/`: Miden assembly notes, accounts, and scripts used by tutorials.
@@ -40,12 +40,12 @@
 ## Examples
 
 ### Miden Bank (`examples/miden-bank/`)
-Complete banking application built with the Miden Rust compiler. Companion code for the Building a Bank tutorial.
+The Building a Bank tutorial uses MASM contracts and a native Rust integration crate.
+Run the following commands in `examples/miden-bank/` with the repository's Rust toolchain.
 
-- Build contracts: `cd contracts/<name> && miden build --release` (build bank-account first, then others)
-- Run integration tests: `cargo test -p integration`
-- Uses nightly Rust (configured by `rust-toolchain.toml`)
-- Contracts are excluded from the Cargo workspace (compiled with `cargo-miden`)
+- Export all four packages with `cargo run --locked --bin assemble`.
+- Run local MockChain tests with `cargo test --locked -p integration`. They assemble from source in memory.
+- Compile the client binaries with `cargo build --locked --bins`. Running `initialize` or `deposit` submits testnet transactions.
 
 ## Formatting
 - Markdown is formatted with Prettier using `.prettierrc`.

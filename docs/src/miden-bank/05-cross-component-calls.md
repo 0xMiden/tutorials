@@ -1,336 +1,104 @@
 ---
 sidebar_position: 5
 title: "Part 5: Cross-Component Calls"
-description: "Learn how note scripts and transaction scripts call account component methods using the #[account(...)] wrapper and proper dependency configuration."
+description: "Trace dynamic linking, inspect a note export and reproduce dependency, module and procedure lookup errors."
 ---
 
 # Part 5: Cross-Component Calls
 
-In this section, you'll learn how note scripts call methods on account components. We'll explore the generated bindings system and the dependency configuration that makes the deposit note work.
+What connects `call.bank_account::deposit` to the account that actually holds the assets? Three names and a stack convention must line up. You'll test all of them without breaking the working deposit note.
 
-## What You'll Learn in This Part
+## Step 1. Trace the dependency
 
-By the end of this section, you will have:
+| Location                      | Name           | Purpose                                      |
+| ----------------------------- | -------------- | -------------------------------------------- |
+| Account manifest, `[package]` | `bank-account` | Package name and version for the registry    |
+| Account manifest, `[lib]`     | `bank_account` | Module namespace for `use bank_account`      |
+| Account source                | `deposit`      | Public procedure marked `@account_procedure` |
+| Note source                   | `main`         | Entry point marked `@note_script`            |
 
-- Understood how bindings are generated and imported
-- Learned the dependency configuration in `miden-project.toml`
-- Explored the embedded WIT interface
-- **Verified cross-component calls work** via the deposit flow
+Review `integration/src/assembly.rs`. The host puts core, kernel, protocol and standards packages in a fresh registry. `bank_package()` assembles the component and adds the schema. `script_package("deposit-note", &bank)` then passes the same bank to `assemble`. Each dependent manifest asks for that package with dynamic linkage.
 
-## Building on Part 4
+The assembler resolves the procedure to its MAST root, the digest identifying the compiled procedure. The note can refer to that root without carrying a second copy of the account implementation. Reassemble dependent scripts when the bank changes. Reusing the same source name alone does not guarantee that the executing account exposes the root a note expects.
 
-In Part 4, you wrote `account.deposit(depositor, asset)` in the deposit note. But how does that call actually work? This part explains the binding system:
+## Step 2. Check the stack boundary
 
-```text
-┌────────────────────────────────────────────────────────────────────────┐
-│                           How Bindings Work                            │
-├────────────────────────────────────────────────────────────────────────┤
-│                                                                        │
-│ bank-account/                                                          │
-│ └── src/lib.rs                                                         │
-│     #[component] trait Bank                                            │
-│     ├── deposit(...)                                                   │
-│     └── withdraw(...)                                                  │
-│              │                                                         │
-│              │ miden build                                             │
-│              ▼                                                         │
-│    ┌────────────────────────────────────────────────┐                  │
-│    │ bank-account.masp                              │                  │
-│    │ Compiled code + embedded WIT + procedure roots │                  │
-│    └────────────────────────────────────────────────┘                  │
-│              │                                                         │
-│              │ Read the embedded interface during the note build       │
-│              ▼                                                         │
-│ deposit-note/                                                          │
-│ └── src/lib.rs                                                         │
-│     #[account(bank_account::Bank)]                                     │
-│     pub struct Wallet;                                                 │
-│     account.deposit(...) ──▶ generated binding ──▶ Bank::deposit       │
-│                                                                        │
-└────────────────────────────────────────────────────────────────────────┘
-```
-
-## The Bindings System
-
-When you build an account component with `miden build`, it generates:
-
-1. **MASM code** - The compiled contract logic
-2. **Embedded WIT** - WebAssembly Interface Type definitions stored in the package
-
-Other contracts (note scripts, transaction scripts) read the package's embedded interface to call the account's methods.
+`exec` runs a local helper or linked library procedure in the current context. Use `call` to enter the bank's account procedure in a fresh context. The caller supplies its arguments in stack order.
 
 ```text
-Build Flow:
-
-┌────────────────────┐                 ┌───────────────────────────────────┐
-│ bank-account/      │   miden build   │ bank-account.masp                 │
-│   src/lib.rs       │ ──────────────▶ │ Code + embedded WIT               │
-│   Bank component   │                 │ Account procedure roots           │
-└────────────────────┘                 └───────────────────────────────────┘
-                                                         │
-                                                         ▼
-                                       ┌───────────────────────────────────┐
-                                       │ deposit-note/                     │
-                                       │ #[account(bank_account::Bank)]    │
-                                       │ Generated Wallet bindings         │
-                                       │ account.deposit(...)              │
-                                       └───────────────────────────────────┘
+                  top                                       bottom
+deposit note      suffix prefix | asset ID | asset value | six zeros | remaining
+account receives  suffix prefix | asset ID | asset value | six zeros
+account returns   sixteen elements
+deposit resumes   sixteen elements                                  | remaining
 ```
 
-## Declaring the Account Wrapper
+The count survives because the caller placed it underneath the 16-element frame. Swapping the two sender limbs still produces valid MASM. It fails the account's sender check when the note executes. An assembly test alone cannot check the data you supply at runtime.
 
-In your note script, declare a wrapper struct over the bank account's `Bank` component using the `#[account(...)]` attribute:
+## Step 3. Reproduce three linking errors
 
-```rust title="contracts/deposit-note/src/lib.rs"
-use miden::*;
+Add this test file. The last test compiles throwaway snippets so you can keep running the successful deposit test from Part 4.
 
-/// Native (active) account of this note: exposes the `bank-account` component's
-/// `Bank` methods, gathered from the `bank-account` package's generated WIT.
-#[account(bank_account::Bank)]
-pub struct Wallet;
-```
+```rust title="integration/tests/links.rs"
+use integration::{assembly::assemble, bank::{bank_package, script_package}};
+use miden_client::{note::NoteScript, Word};
+use miden_standards::code_builder::CodeBuilder;
 
-The `#[account(...)]` path follows this pattern:
+#[test]
+fn linked_note() -> anyhow::Result<()> {
+    let bank = bank_package()?;
+    let package = script_package("deposit-note", &bank)?;
+    assert!(package.manifest.dependencies().any(|dep| dep == &bank.to_dependency()));
+    let root = Word::from(NoteScript::from_package(&package)?.root());
+    assert_eq!(package.get_procedure_root_by_path("deposit_note::main"), Some(root));
+    Ok(())
+}
 
-```
-#[account({package-name}::{trait-name})]
-```
+#[test]
+fn missing_dependency() {
+    let error = assemble("deposit-note", None).expect_err("missing bank");
+    assert!(format!("{error:#}").contains("bank-account"), "{error:#}");
+    println!("{error:#}");
+}
 
-For our bank:
-
-- `bank_account` - The package name (derived from `bank-account` with underscores)
-- `Bank` - The component trait whose methods are exposed on the wrapper
-
-The macro reads the bank account's generated WIT and generates a `Wallet` type whose methods (`deposit`, `withdraw`, `initialize`, `get_depositor_balance`) call into the bank component across the component boundary.
-
-## Calling Account Methods
-
-The wrapper is passed into the note script as a mutable `account` parameter. Call the account methods directly on it:
-
-```rust title="contracts/deposit-note/src/lib.rs"
-#[note]
-struct DepositNote;
-
-#[note]
-impl DepositNote {
-    #[note_script]
-    fn run(self, _arg: Word, account: &mut Wallet) {
-        // The depositor is whoever created/sent this note
-        let depositor = active_note::get_sender();
-
-        // Get all assets attached to this note
-        let assets = active_note::get_initial_assets();
-
-        // Deposit each asset into the bank
-        for asset in assets {
-            account.deposit(depositor, asset);
-        }
+#[test]
+fn bad_calls() -> anyhow::Result<()> {
+    let bank = bank_package()?;
+    for (module, procedure) in [("missing_bank", "deposit"), ("bank_account", "missing_deposit")] {
+        let code = format!(r#"
+            use {module}
+            @note_script
+            pub proc main()
+                call.{module}::{procedure}
+            end
+        "#);
+        let error = CodeBuilder::new()
+            .with_warnings_as_errors(true)
+            .with_dynamically_linked_package(bank.as_ref())?
+            .compile_note_script(code)
+            .expect_err("unresolved call");
+        let missing = if module == "missing_bank" { module } else { procedure };
+        assert!(error.to_string().contains(&format!("undefined item '{missing}'")), "{error}");
+        println!("{error}");
     }
+    Ok(())
 }
 ```
 
-The binding automatically handles:
-
-- Marshalling arguments across the component boundary
-- Invoking the correct MASM procedures
-- Returning results back to the caller
-
-## Configuring Dependencies
-
-Cross-component calls are configured in the note's `miden-project.toml`, which declares the bank as a path dependency:
-
-```toml title="contracts/deposit-note/miden-project.toml"
-[dependencies]
-miden-core = "*"
-miden-protocol = "*"
-bank-account = { path = "../bank-account" }
-
+```bash
+cargo test --locked -p integration --tests -- --nocapture
 ```
 
-### `[dependencies]` path
+You should see **5 passing tests** across the integration test files. Two tests deliberately print diagnostics. Read the innermost diagnostic and use this checklist.
 
-```toml
-[dependencies]
-bank-account = { path = "../bank-account" }
-```
+| Failing input                        | When it fails                            | Repair                                        |
+| ------------------------------------ | ---------------------------------------- | --------------------------------------------- |
+| No bank in the registry              | Resolving `bank-account` in the manifest | Supply the assembled bank to `script_package` |
+| `use missing_bank`                   | Resolving the imported module            | Match the library namespace `bank_account`    |
+| `call.bank_account::missing_deposit` | Resolving the exported procedure         | Use `deposit` and check the account export    |
 
-This tells `cargo-miden` where to find the source package. Used during the build process to:
-
-- Verify interface compatibility
-- Link the compiled MASM code
-
-### Embedded Interface
-
-Compiler 0.10 embeds the WIT interface in the compiled bank package. The path dependency provides both the interface and the procedure roots. Remove the legacy `[package.metadata.miden.dependencies]` `wit` override: supplying it alongside an embedded interface causes the compiler to reject the build.
-
-## Build Order
-
-From the project root, build the account first to inspect its output, then build the note:
-
-```bash title=">_ Terminal"
-# 1. Build the account component first
-cd contracts/bank-account
-miden build --release
-
-# 2. Then build note scripts that depend on it
-cd ../deposit-note
-miden build --release
-
-# 3. Return to the project root
-cd ../..
-```
-
-If you build a dependent contract directly, compiler 0.11 also builds its path dependencies.
-
-## What Methods Are Available?
-
-Only the methods declared on the `#[component] trait Bank` are exported through bindings. The macro exports exactly the trait's methods:
-
-```rust title="contracts/bank-account/src/lib.rs"
-/// API of the bank account component.
-#[component]
-trait Bank {
-    // EXPORTED: Available through bindings
-    #[account_procedure]
-    fn initialize(&mut self);
-    #[account_procedure]
-    fn get_depositor_balance(&self, depositor: AccountId, asset: Asset) -> Felt;
-    #[account_procedure]
-    fn deposit(&mut self, depositor: AccountId, deposit_asset: Asset);
-    #[account_procedure]
-    fn withdraw(&mut self, withdraw_asset: Asset, serial_num: Word, tag: Felt, note_type: Felt);
-}
-```
-
-Private helpers stay off the trait. They live in a separate plain `impl BankStorage` block, so they are **not** exposed through bindings:
-
-```rust title="contracts/bank-account/src/lib.rs"
-/// Internal helpers that are not part of the component's exported WIT API.
-impl BankStorage {
-    fn balance_key(depositor: AccountId, asset: &Asset) -> Word { ... }
-    fn require_initialized(&self) { ... }
-    fn create_p2id_note(&mut self, /* ... */) { ... }
-}
-```
-
-:::note `get_depositor_balance`, not `get_balance`
-The balance getter is named `get_depositor_balance` to avoid colliding with the built-in `ActiveAccount::get_balance` vault method that the account wrapper generates.
-:::
-
-## Understanding the Generated WIT
-
-The compiler embeds this WIT in the bank package. Its imported core types come from the SDK:
-
-```wit title="Embedded bank interface"
-package miden:bank-account@0.1.0;
-
-use miden:base/core-types@1.0.0;
-
-interface bank {
-    use core-types.{account-id, asset, felt, word};
-
-    initialize: func();
-    get-depositor-balance: func(depositor: account-id, asset: asset) -> felt;
-    deposit: func(depositor: account-id, deposit-asset: asset);
-    withdraw: func(withdraw-asset: asset, serial-num: word, tag: felt, note-type: felt);
-}
-
-world bank-world {
-    export bank;
-}
-```
-
-This WIT is what the `#[account(bank_account::Bank)]` macro reads to generate the `Wallet` wrapper's methods.
-
-## Transaction Script Bindings (Preview)
-
-Transaction scripts use the same `#[account(...)]` wrapper as note scripts. The wrapper is passed in as the `account` parameter:
-
-```rust title="contracts/init-tx-script/src/lib.rs"
-use miden::*;
-
-/// Native (active) account this tx-script runs against: the bank-account `Bank` component.
-#[account(bank_account::Bank)]
-pub struct Wallet;
-
-#[tx_script]
-fn run(_arg: Word, account: &mut Wallet) {
-    account.initialize();
-}
-```
-
-The `Wallet` wrapper gives direct method access through the `account` parameter, exactly like the note scripts above. We'll implement this in Part 6.
-
-## Try It: Verify Bindings Work
-
-After running the builds above, check the bank package from the project root:
-
-```bash title=">_ Terminal"
-# Check the compiled package (its interface is embedded)
-ls contracts/bank-account/target/miden/release/bank-account.masp
-```
-
-<details>
-<summary>Expected output</summary>
-
-```text
-contracts/bank-account/target/miden/release/bank-account.masp
-```
-
-</details>
-
-The embedded interface enables the deposit note's `#[account(bank_account::Bank)]` wrapper to call `account.deposit()`.
-
-## Common Issues
-
-### "Cannot find module" Error
-
-```
-error: cannot find module `bindings`
-```
-
-**Cause**: The account path dependency is missing or points to the wrong project.
-
-**Solution**:
-
-1. Build the account: `cd contracts/bank-account && miden build --release`
-2. Verify the `bank-account` path dependency in `miden-project.toml` points to the account project; remove legacy `wit` overrides
-
-### "Method not found" Error
-
-```
-error: no method named `deposit` found
-```
-
-**Cause**: The method isn't declared on the `#[component] trait Bank`. Only trait methods are exported through bindings.
-
-**Solution**: Ensure the method is declared on the `trait Bank`, not just on the private `impl BankStorage` helpers block.
-
-### "Dependency not found" Error
-
-```
-error: dependency 'bank-account' not found
-```
-
-**Cause**: One of the dependency entries in `miden-project.toml` is missing or has the wrong path.
-
-**Solution**: Add `bank-account = { path = "../bank-account" }` under `[dependencies]` and remove the legacy `wit` override.
-
-## Key Takeaways
-
-1. **Declare the path dependency** - The compiler builds the account package and reads its embedded WIT
-2. **Embedded interface** - Declare the path under `[dependencies]`; compiler 0.11 reads the interface from the compiled dependency. Do not add the legacy `wit` override.
-3. **Account wrapper pattern** - `#[account(bank_account::Bank)] pub struct Wallet;` exposes the component's methods on the `account` parameter
-4. **Only trait methods** - Methods on the private `impl BankStorage` helpers aren't exposed in bindings
-5. **Note and tx scripts share the pattern** - Both receive the account wrapper as a parameter (Part 6)
-
-:::tip View Complete Source
-See the complete `miden-project.toml` configurations:
-
-- [Deposit Note miden-project.toml](https://github.com/0xMiden/miden-tutorials/blob/main/examples/miden-bank/contracts/deposit-note/miden-project.toml)
-- [Withdraw Request Note miden-project.toml](https://github.com/0xMiden/miden-tutorials/blob/main/examples/miden-bank/contracts/withdraw-request-note/miden-project.toml)
-  :::
+`linked_note` checks the bank dependency and confirms that the note loader selects the exported `main` digest. The next package will use the same bank dependency with a different entry-point attribute.
 
 ## Next Steps
 
-Now that you understand cross-component calls, let's create the transaction script that initializes the bank in [Part 6: Transaction Scripts](./transaction-scripts).
+Continue to [Part 6: Transaction Scripts](./06-transaction-scripts.md).

@@ -1,0 +1,112 @@
+use miden::core::sys
+use miden::protocol::active_account
+use miden::protocol::active_note
+use miden::protocol::native_account
+use miden::protocol::output_note
+use {FUNGIBLE_ASSET_MAX_AMOUNT} from miden::protocol::asset
+use {NOTE_TYPE_PRIVATE, NOTE_TYPE_PUBLIC} from miden::protocol::note
+use {AccountId, Asset, NoteSerialNumber, NoteTag, NoteType} from miden::protocol::types
+use miden::standards::assets::fungible_asset
+use miden::standards::note::note_tag
+use miden::standards::notes::p2id
+
+const FLAG = word("bank_account::bank::initialized")
+const BALANCES = word("bank_account::bank::balances")
+
+@account_procedure
+pub proc initialize()
+    push.FLAG[0..2] exec.active_account::get_item
+    assertz.err="bank already initialized" drop drop drop
+
+    push.0.0.0.1 push.FLAG[0..2] exec.native_account::set_item dropw
+end
+
+proc require_initialized()
+    push.FLAG[0..2] exec.active_account::get_item
+    assert.err="bank not initialized" drop drop drop
+end
+
+# [suffix, prefix, ID, VALUE] -> [KEY, ID, VALUE]
+# ID[2] includes the metadata byte. Copy it intact before moving the two account limbs.
+proc balance_key()
+    dup.4 dup.6
+    # [id3, id2, suffix, prefix, ID, VALUE]
+    movup.2 movup.3
+    # [prefix, suffix, id3, id2, ID, VALUE]
+end
+
+@account_procedure
+pub proc get_depositor_balance(depositor: AccountId, asset: Asset) -> felt
+    exec.balance_key
+    push.BALANCES[0..2] exec.active_account::get_map_item
+    # [amount, 0, 0, 0, ID, VALUE, pad(6)]
+    movdn.11 dropw dropw drop drop drop
+    exec.sys::truncate_stack
+end
+
+const MAX_DEPOSIT = 1000000
+
+# [amount, current] -> [updated]. Check before adding so the field cannot wrap.
+proc credit()
+    dup lte.MAX_DEPOSIT assert.err="deposit limit exceeded"
+    dup neq.0 assert.err="empty deposit"
+    dup push.FUNGIBLE_ASSET_MAX_AMOUNT swap sub
+    # [maximum - amount, amount, current]
+    dup.2 gte assert.err="balance limit exceeded"
+    add
+end
+
+# [suffix, prefix, ID, VALUE] -> [BALANCE, KEY, ID, VALUE]
+proc load_entry()
+    exec.balance_key
+    dupw push.BALANCES[0..2] exec.active_account::get_map_item
+end
+
+# [BALANCE, KEY, ID, VALUE] -> [ID, VALUE]
+proc save_entry()
+    swapw push.BALANCES[0..2] exec.native_account::set_map_item dropw
+end
+
+@account_procedure
+pub proc deposit(depositor: AccountId, asset: Asset)
+    exec.require_initialized
+    # Check both supplied limbs against the active note, even for custom scripts.
+    exec.active_note::get_sender
+    movup.2 assert_eq.err="wrong depositor" assert_eq.err="wrong depositor"
+    exec.fungible_asset::validate
+
+    exec.active_note::get_sender exec.load_entry
+    # [current, 0, 0, 0, KEY, ID, amount, 0, 0, 0, ...]
+    dup.12 exec.credit exec.save_entry
+    exec.native_account::add_asset dropw
+    exec.sys::truncate_stack
+end
+
+# [ID, VALUE, SERIAL, tag, type, pad(2)] -> [pad(16)]
+@account_procedure
+@locals(4)
+pub proc withdraw(asset: Asset, serial: NoteSerialNumber, tag: NoteTag, visibility: NoteType)
+    exec.require_initialized
+    exec.fungible_asset::validate
+    dup.4 neq.0 assert.err="empty withdrawal"
+    movup.13
+    dup eq.NOTE_TYPE_PUBLIC dup.1 eq.NOTE_TYPE_PRIVATE or
+    assert.err="invalid payment type"
+    loc_store.0 movup.12 loc_store.1
+
+    exec.active_note::get_sender exec.load_entry
+    # [current, 0, 0, 0, KEY, ID, amount, 0, 0, 0, SERIAL, ...]
+    dup dup.13 gte assert.err="insufficient balance"
+    dup.12 sub exec.save_entry
+
+    # Keep one copy of the asset to attach to the payment.
+    dupw.1 dupw.1 exec.native_account::remove_asset dropw
+    movupw.2 loc_load.0 loc_load.1 exec.active_note::get_sender
+    # [suffix, prefix, tag, type, SERIAL, ID, VALUE, ...]
+    dup.1 exec.note_tag::create_account_target dup.3
+    assert_eq.err="wrong payment tag"
+    exec.p2id::prepare_note exec.output_note::create
+    # [index, ID, VALUE, ...]
+    movdn.8 exec.output_note::add_asset
+    exec.sys::truncate_stack
+end
