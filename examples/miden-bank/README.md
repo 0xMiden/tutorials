@@ -47,3 +47,14 @@ cargo run --locked --bin deposit -- <BANK_ACCOUNT_ID>
 Replace the placeholder with the hexadecimal ID printed by `initialize`. The live bank combines `BasicWallet` with `AuthSingleSig` (Falcon512Poseidon2). The client saves the owner's key in `keystore/` and signs bank transactions. A wallet can spend vault assets, so the owner must review scripts and notes. The `NoAuth` fixture is for isolated tests only.
 
 Both clients sync, wait for commitments and check storage. When prompted, request a public native-token P2ID for the displayed account from the testnet faucet. The clients never request funds automatically. Initialization skips funding on a zero-fee network. Leave enough in the bank for its own fees. The new depositor needs 1,000 native base units plus fees. The optimized development profile keeps local proving within the reference-block window.
+
+### Verify a public account or note
+
+[Miden Verify 0.9.0](https://github.com/walnuthq/miden-verify/releases/tag/v0.9.0) uploads the MASM files and manifests under `contracts/`. Each script points to `../bank-account` so the verifier can resolve the dependency from source. From `examples/miden-bank`, set `BANK_ID` to the account ID printed by `initialize` and `NOTE_ID` to the deposit note ID printed by `deposit`.
+
+```bash
+miden-verify "$BANK_ID" --network-id mtst --project-path contracts --entrypoint bank-account
+miden-verify "$NOTE_ID" --network-id mtst --project-path contracts --entrypoint deposit-note
+```
+
+For a public withdrawal request, use its note ID and `--entrypoint withdraw-request-note`. The initialization script runs inside a transaction and has no note ID.

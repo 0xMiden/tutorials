@@ -5,6 +5,7 @@ use integration::{
 use miden_client::{
     account::AccountComponent, note::NoteScript, transaction::TransactionScript, Word,
 };
+use miden_package_registry::{InMemoryPackageRegistry, PackageCache, PackageProvider, Version};
 use miden_protocol::{
     utils::serde::{Deserializable, Serializable},
     vm::{Package, TargetType},
@@ -51,15 +52,34 @@ fn package_interfaces() -> anyhow::Result<()> {
             )
         };
         assert_eq!(decoded.kind, kind);
-        let mut exports = decoded.procedures_with_attribute(attribute);
-        assert_eq!(exports.next().unwrap().digest, root);
-        assert!(exports.next().is_none());
+        // A verifier has the source tree, but no host-registered bank.
+        let source = assemble(name, None)?;
+        for package in [&decoded, source.as_ref()] {
+            let mut exports = package.procedures_with_attribute(attribute);
+            assert_eq!(exports.next().unwrap().digest, root);
+            assert!(exports.next().is_none());
+        }
     }
     Ok(())
 }
 
 #[test]
-fn missing_bank_dependency() {
-    let error = assemble("deposit-note", None).expect_err("missing bank must stop assembly");
-    assert!(format!("{error:#}").contains("bank-account"), "{error:#}");
+fn missing_bank_dependency() -> anyhow::Result<()> {
+    let bank = bank_package()?;
+    let note = script_package("deposit-note", &bank)?;
+    // Look up the exact bank dependency recorded in the compiled note.
+    let dep = note
+        .manifest
+        .dependencies()
+        .find(|dep| dep.name == bank.name)
+        .expect("deposit-note must depend on bank-account");
+    let version = Version::new(dep.version.clone(), dep.digest);
+    let mut registry = InMemoryPackageRegistry::default();
+    let error = registry
+        .load_package(&dep.name, &version)
+        .expect_err("missing bank");
+    assert!(error.to_string().contains("bank-account"), "{error}");
+    registry.cache_package(bank)?;
+    assert!(registry.load_package(&dep.name, &version).is_ok());
+    Ok(())
 }

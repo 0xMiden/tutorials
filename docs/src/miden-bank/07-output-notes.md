@@ -123,7 +123,7 @@ namespace = "withdraw_request_note"
 [dependencies]
 miden-protocol = { version = "0.17.2", linkage = "dynamic" }
 miden-standards = { version = "0.17.2", linkage = "dynamic" }
-bank-account = { version = "0.1.0", linkage = "dynamic" }
+bank-account = { path = "../bank-account", version = "0.1.0", linkage = "dynamic" }
 ```
 
 ```masm title="contracts/withdraw-request-note/withdraw_request_note.masm"

@@ -36,7 +36,7 @@ kind = "tx-script"
 namespace = "init_tx_script"
 
 [dependencies]
-bank-account = { version = "0.1.0", linkage = "dynamic" }
+bank-account = { path = "../bank-account", version = "0.1.0", linkage = "dynamic" }
 ```
 
 ```masm title="contracts/init-tx-script/init_tx_script.masm"

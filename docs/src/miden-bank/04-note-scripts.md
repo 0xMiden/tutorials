@@ -26,10 +26,10 @@ namespace = "deposit_note"
 
 [dependencies]
 miden-protocol = { version = "0.17.2", linkage = "dynamic" }
-bank-account = { version = "0.1.0", linkage = "dynamic" }
+bank-account = { path = "../bank-account", version = "0.1.0", linkage = "dynamic" }
 ```
 
-`kind = "note"` identifies the package. The `bank-account` dependency resolves to the package you assembled and annotated in Part 1. At runtime, the consuming account must expose the procedure referenced by the script.
+`kind = "note"` identifies the package. The Rust host registers the bank you assembled and annotated in Part 1. The relative path lets tools such as Miden Verify assemble the dependency directly from the neighboring source directory. At runtime, the consuming account must expose the procedure referenced by the script.
 
 ## Step 2. Read the assets and sender
 
