@@ -13,6 +13,31 @@ This guide covers the configuration required to use the Miden web SDK (`@miden-s
 - Next.js 14+ with App Router
 - yarn or npm
 
+## Create a tutorial project
+
+The Web Client tutorials start from a Next.js application with TypeScript:
+
+```bash
+npx create-next-app@latest miden-web-app --typescript
+cd miden-web-app
+```
+
+Hit enter for all terminal prompts, and use the project name the tutorial asks for if it differs.
+
+The current Next.js template uses Turbopack by default, while these examples use the webpack
+configuration below, so point both scripts in `package.json` at webpack:
+
+`package.json`
+
+```json
+{
+  "scripts": {
+    "dev": "next dev --webpack",
+    "build": "next build --webpack"
+  }
+}
+```
+
 ## Install the SDK
 
 ```bash
