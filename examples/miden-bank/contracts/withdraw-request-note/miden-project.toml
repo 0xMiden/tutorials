@@ -3,11 +3,11 @@ name = "withdraw-request-note"
 version = "0.1.0"
 
 [lib]
-path = "src/lib.rs"
+path = "withdraw_request_note.masm"
 kind = "note"
-namespace = "miden:withdraw-request-note/miden-withdraw-request-note@0.1.0"
+namespace = "withdraw_request_note"
 
 [dependencies]
-miden-core = "*"
-miden-protocol = "*"
-bank-account = { path = "../bank-account" }
+miden-protocol = { version = "0.17.2", linkage = "dynamic" }
+miden-standards = { version = "0.17.2", linkage = "dynamic" }
+bank-account = { path = "../bank-account", version = "0.1.0", linkage = "dynamic" }

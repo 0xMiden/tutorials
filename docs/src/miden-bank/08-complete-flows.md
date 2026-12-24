@@ -1,328 +1,174 @@
 ---
 sidebar_position: 8
 title: "Part 8: Complete Flows"
-description: "Walk through end-to-end deposit and withdrawal flows, understanding how all the pieces work together in the banking application."
+description: "Compare a MASM ledger query to committed storage, trace the complete payment and run the companion regression suite."
 ---
 
 # Part 8: Complete Flows
 
-In this final section, we'll bring everything together and walk through the complete deposit and withdrawal flows, verifying that all the components work as a unified banking system.
+The sender starts with an empty wallet in our test chain. A synthetic input note supplies the initial 1,000 units. The bank later pays out 500. Track the value in each location before looking at the code again.
 
-## What You'll Build in This Part
+## The deposit flow
 
-By the end of this section, you will have:
-
-- Understood the complete deposit flow from note creation to balance update
-- Understood the complete withdraw flow including P2ID note creation
-- **Verified the entire system works** with an end-to-end MockChain test
-- Completed the Miden Bank tutorial! 🎉
-
-## Building on Parts 0-7
-
-You've built all the pieces. Now let's see them work together:
-
-```text
-┌────────────────────────────────────────────────────────────────────────┐
-│                          COMPLETE BANK SYSTEM                          │
-├────────────────────────────────────────────────────────────────────────┤
-│                                                                        │
-│ Components Built:                                                      │
-│   ┌───────────────────────┬───────────────────────────────────┐        │
-│   │ bank-account          │ Storage + deposit() + withdraw()  │        │
-│   ├───────────────────────┼───────────────────────────────────┤        │
-│   │ deposit-note          │ Note script → account.deposit()   │        │
-│   ├───────────────────────┼───────────────────────────────────┤        │
-│   │ withdraw-request-note │ Note script → account.withdraw()  │        │
-│   ├───────────────────────┼───────────────────────────────────┤        │
-│   │ init-tx-script        │ Transaction script → initialize() │        │
-│   └───────────────────────┴───────────────────────────────────┘        │
-│                                                                        │
-│ Storage Layout:                                                        │
-│   ┌───────────────────────┬──────────────────────────────────┐         │
-│   │ initialized (Value)   │ Word: [1, 0, 0, 0] when ready    │         │
-│   ├───────────────────────┼──────────────────────────────────┤         │
-│   │ balances (StorageMap) │ Balance per user and asset class │         │
-│   └───────────────────────┴──────────────────────────────────┘         │
-│                                                                        │
-└────────────────────────────────────────────────────────────────────────┘
+```mermaid
+sequenceDiagram
+    participant H as Rust host
+    participant N as Deposit note
+    participant B as Bank
+    participant C as MockChain
+    H->>B: Initialize with transaction script
+    B->>C: Commit flag 1
+    H->>N: Consume the 1000 unit input
+    N->>B: Call deposit with sender and asset
+    B->>B: Validate, credit ledger, add to vault
+    B->>C: Commit deposit
+    H->>C: Read ledger and vault
 ```
 
-## The Complete Deposit Flow
+The ledger and vault both read 1,000 here because only one depositor has supplied this asset. The ledger partitions claims by depositor. The vault aggregates assets by ID. With other depositors or bank-owned fee reserves, comparing an individual balance to the entire vault would give the wrong answer.
 
-Let's trace through exactly what happens when a user deposits tokens:
+## The withdrawal flow
 
-```text
-┌────────────────────────────────────────────────────────────────────────┐
-│                              DEPOSIT FLOW                              │
-├────────────────────────────────────────────────────────────────────────┤
-│                                                                        │
-│ 1. USER CREATES DEPOSIT NOTE                                           │
-│    ┌─────────────────────────┐                                         │
-│    │ Deposit Note            │                                         │
-│    │   sender: User          │                                         │
-│    │   assets: [1000 tokens] │                                         │
-│    │   script: deposit-note  │                                         │
-│    │   consumed by: Bank     │                                         │
-│    └─────────────────────────┘                                         │
-│             │                                                          │
-│             ▼                                                          │
-│ 2. BANK CONSUMES THE NOTE                                              │
-│    ┌────────────────────────────────────────────────────┐              │
-│    │ Transaction begins; note script executes           │              │
-│    │ Vault is credited when deposit() calls add_asset() │              │
-│    └────────────────────────────────────────────────────┘              │
-│             │                                                          │
-│             ▼                                                          │
-│ 3. NOTE SCRIPT CALLS THE BANK COMPONENT                                │
-│    ┌────────────────────────────────────────────────────────────┐      │
-│    │ depositor = active_note::get_sender() → User's AccountId   │      │
-│    │ assets = active_note::get_initial_assets() → [1000 tokens] │      │
-│    │ for asset in assets:                                       │      │
-│    │     account.deposit(depositor, asset)                      │      │
-│    └────────────────────────────────────────────────────────────┘      │
-│             │                                                          │
-│             ▼                                                          │
-│ 4. DEPOSIT METHOD VALIDATES AND RECEIVES THE ASSET                     │
-│    ┌─────────────────────────────────────────────────────┐             │
-│    │ require_initialized()                          ✓    │             │
-│    │ assert asset.is_fungible()                     ✓    │             │
-│    │ assert 0 < amount <= MAX_DEPOSIT (1,000,000)    ✓   │             │
-│    │ native_account::add_asset(asset) → Credit vault     │             │
-│    │ balances[User, asset class] += 1000 → Update ledger │             │
-│    └─────────────────────────────────────────────────────┘             │
-│             │                                                          │
-│             ▼                                                          │
-│ 5. TRANSACTION COMMITS                                                 │
-│    ┌──────────────────────────────────┐                                │
-│    │ Depositor's ledger balance: 1000 │                                │
-│    │ Bank vault: +1000 tokens         │                                │
-│    └──────────────────────────────────┘                                │
-│                                                                        │
-└────────────────────────────────────────────────────────────────────────┘
+```mermaid
+sequenceDiagram
+    participant R as Request note
+    participant B as Bank
+    participant P as P2ID note
+    participant W as Wallet
+    R->>R: Check length and standard script root
+    R->>B: Call withdraw for 500
+    B->>B: Read sender and debit the matching entry
+    B->>P: Move 500 from vault into payment
+    alt Public
+        W->>P: Resolve by committed ID
+    else Private
+        W->>P: Supply full details received off chain
+    end
+    P->>P: Check target ID
+    P->>W: Credit 500 to the depositor
 ```
 
-## The Complete Withdraw Flow
+| Checkpoint           | Ledger | Bank vault | Pending P2ID assets | Wallet vault |
+| -------------------- | -----: | ---------: | ------------------: | -----------: |
+| Initialized          |      0 |          0 |                   0 |            0 |
+| Deposit committed    |  1,000 |      1,000 |                   0 |            0 |
+| Withdrawal committed |    500 |        500 |                 500 |            0 |
+| Payment consumed     |    500 |        500 |                   0 |          500 |
 
-Now let's trace the withdrawal process:
+## Step 1. Ask the bank for the balance in MASM
 
-```text
-┌────────────────────────────────────────────────────────────────────────┐
-│                             WITHDRAW FLOW                              │
-├────────────────────────────────────────────────────────────────────────┤
-│                                                                        │
-│ 1. USER CREATES WITHDRAWAL REQUEST NOTE                                │
-│    ┌───────────────────────────────────────────────────────┐           │
-│    │ Withdrawal Request Note                               │           │
-│    │   sender: User                                        │           │
-│    │   assets: []                                          │           │
-│    │   storage (14 Felts):                                 │           │
-│    │     asset (4), serial (4), tag, type, script root (4) │           │
-│    │   requested amount: 500 tokens                        │           │
-│    │   consumed by: Bank                                   │           │
-│    └───────────────────────────────────────────────────────┘           │
-│             │                                                          │
-│             ▼                                                          │
-│ 2. BANK CONSUMES THE REQUEST                                           │
-│    ┌─────────────────────────────────────────────────────┐             │
-│    │ Note script reads active_note::get_storage()        │             │
-│    │ Reconstructs the requested asset from storage[0..4] │             │
-│    │ Calls account.withdraw(asset, serial, tag, type)    │             │
-│    └─────────────────────────────────────────────────────┘             │
-│             │                                                          │
-│             ▼                                                          │
-│ 3. WITHDRAW METHOD VALIDATES AND UPDATES THE LEDGER                    │
-│    ┌────────────────────────────────────────────────┐                  │
-│    │ require_initialized()                       ✓  │                  │
-│    │ assert asset.is_fungible()                  ✓  │                  │
-│    │ User = active_note::get_sender()               │                  │
-│    │ current_balance = 1000                         │                  │
-│    │ assert current_balance >= 500              ✓   │                  │
-│    │ balances[User, asset class] = 1000 - 500 = 500 │                  │
-│    │ create_p2id_note(...) → Output note            │                  │
-│    └────────────────────────────────────────────────┘                  │
-│             │                                                          │
-│             ▼                                                          │
-│ 4. P2ID NOTE IS CREATED                                                │
-│    ┌──────────────────────────────────────────────────────┐            │
-│    │ script_root = storage[10..14]                        │            │
-│    │ recipient = note::build_recipient(                   │            │
-│    │     serial, script_root, [user.suffix, user.prefix]) │            │
-│    │ note_idx = output_note::create(tag, type, recipient) │            │
-│    │ native_account::remove_asset(500 tokens)             │            │
-│    │ output_note::add_asset(500 tokens, note_idx)         │            │
-│    └──────────────────────────────────────────────────────┘            │
-│             │                                                          │
-│             ▼                                                          │
-│ 5. TRANSACTION COMMITS                                                 │
-│    ┌───────────────────────────────────────────────────────────┐       │
-│    │ Depositor's ledger balance: 500                           │       │
-│    │ Bank vault: -500 tokens                                   │       │
-│    │ Output: public or private P2ID carrying 500 tokens → User │       │
-│    └───────────────────────────────────────────────────────────┘       │
-│             │                                                          │
-│             ▼                                                          │
-│ 6. USER CONSUMES P2ID IN A SEPARATE TRANSACTION                        │
-│    ┌──────────────────────────────────────┐                            │
-│    │ P2ID recipient check passes for User │                            │
-│    │ User's wallet receives 500 tokens    │                            │
-│    └──────────────────────────────────────┘                            │
-│                                                                        │
-└────────────────────────────────────────────────────────────────────────┘
+Part 7 checked committed storage from Rust. You can also ask the account for the new balance inside the withdrawal transaction. Input notes run first, so the transaction script should see **500**. This additional assertion tests the exported getter, the call frame and the timing of the change.
+
+Append this function to `integration/tests/flows.rs`.
+
+```rust title="integration/tests/flows.rs"
+use miden_protocol::assembly::Package;
+
+fn check_ledger(
+    package: &Package,
+    owner: AccountId,
+    asset: FungibleAsset,
+    expected: u64,
+) -> anyhow::Result<miden_client::transaction::TransactionScript> {
+    use miden_standards::code_builder::CodeBuilder;
+
+    let id = asset.to_id_word();
+    let code = format!(
+        r#"
+        use bank_account
+        @transaction_script
+        pub proc main()
+            push.0.0.0.0
+            push.{}.{}.0.0
+            push.{}.{}
+            call.bank_account::get_depositor_balance
+            eq.{expected} assert.err="unexpected ledger balance"
+            dropw dropw drop
+        end
+        "#,
+        id[3],
+        id[2],
+        owner.prefix().as_felt(),
+        owner.suffix(),
+    );
+    Ok(CodeBuilder::new()
+        .with_warnings_as_errors(true)
+        .with_dynamically_linked_package(package)?
+        .compile_tx_script(code)?)
+}
 ```
 
-## Try It: Complete End-to-End Test
+The getter ignores the asset amount. Push a zero value word, then the ID's prefix and encoded suffix followed by its two zero limbs. Push the owner prefix and suffix last. The stack now begins with `[suffix, prefix, ID, VALUE]`. The bank returns the balance on top. The comparison consumes it and the nine drops below it restore the initial stack depth.
 
-The complete flow is exercised by the three integration test files built up over the previous chapters, which together cover the same `init → deposit → withdraw` story shown in the diagram above:
+## Step 2. Run the query after the withdrawal
 
-- `examples/miden-bank/integration/tests/deposit_test.rs` — introduced in Part 4. Covers the deposit happy path (`deposit_test`) plus rejection tests for excessive deposits, deposits before initialization, and NFTs with zero padding in their value word.
-- `examples/miden-bank/integration/tests/init_test.rs` — introduced in Part 6. Exercises the init transaction script (`init_test`) and verifies the `initialized` flag flips from `0` to `1`.
-- `examples/miden-bank/integration/tests/withdraw_test.rs` — introduced in Part 7. Runs init + deposit + withdraw end-to-end (`withdraw_test`) for both public and private outputs, rejects consumption by another account, and verifies the depositor receives the withdrawn tokens.
-
-Run the complete suite from the workspace root:
-
-```bash title=">_ Terminal"
-cargo test --package integration --release -- --nocapture --test-threads=1
-```
-
-<details>
-<summary>Expected output</summary>
-
-```text
-   Compiling integration v0.1.0 (/path/to/miden-bank/integration)
-    Finished `release` profile [optimized] target(s)
-     Running tests/deposit_test.rs
-
-running 4 tests
-test deposit_test ... ok
-test deposit_exceeds_max_should_fail ... ok
-test deposit_without_init_should_fail ... ok
-test deposit_nft_with_zero_padding_should_fail ... ok
-
-test result: ok. 4 passed; 0 failed; 0 ignored
-
-     Running tests/init_test.rs
-
-running 1 test
-test init_test ... ok
-
-test result: ok. 1 passed; 0 failed; 0 ignored
-
-     Running tests/withdraw_test.rs
-
-running 1 test
-test withdraw_test ... ok
-
-test result: ok. 1 passed; 0 failed; 0 ignored
-```
-
-</details>
-
-:::note Live network bins
-The companion repository includes `initialize` and `deposit` in
-`examples/miden-bank/integration/src/bin/`. On testnet, run `cargo run --bin initialize`
-and use the hexadecimal bank ID it prints in `cargo run --bin deposit -- <BANK_ACCOUNT_ID>`.
-Keep the bank's keystore for the deposit. When prompted, request a public P2ID
-for the displayed account from the testnet faucet. The depositor needs 1,000
-native base units plus any fees. Both binaries wait for commitment.
-The MockChain tests above verify initialization, deposit, and withdrawal without external funding.
-:::
-
-## Summary: All Components
-
-Here's the complete picture of what you've built:
-
-| Component               | Type               | Purpose                     |
-| ----------------------- | ------------------ | --------------------------- |
-| `bank-account`          | Account Component  | Manages balances and vault  |
-| `deposit-note`          | Note Script        | Processes incoming deposits |
-| `withdraw-request-note` | Note Script        | Requests withdrawals        |
-| `init-tx-script`        | Transaction Script | Initializes the bank        |
-
-| Storage Slot  | Type                     | Content             |
-| ------------- | ------------------------ | ------------------- |
-| `initialized` | `StorageValue<Word>`     | Initialization flag |
-| `balances`    | `StorageMap<Word, Felt>` | Depositor balances  |
-
-| API                                 | Purpose                           |
-| ----------------------------------- | --------------------------------- |
-| `active_note::get_sender()`         | Identify note creator             |
-| `active_note::get_initial_assets()` | Get creation-time attached assets |
-| `active_note::get_storage()`        | Get note parameters               |
-| `native_account::add_asset()`       | Receive into vault                |
-| `native_account::remove_asset()`    | Send from vault                   |
-| `output_note::create()`             | Create output note                |
-| `output_note::add_asset()`          | Attach assets to note             |
-
-## Key Security Patterns
-
-Remember these critical patterns from this tutorial:
-
-:::danger Always Validate Before Subtraction
+In `withdraw_test` in `flows.rs`, insert this line between `.authenticated_input_note(fixture.valid_request.id())` and `.expected_output_notes(...)`.
 
 ```rust
-// ❌ DANGEROUS: Silent underflow!
-let new_balance = current_balance - withdraw_amount;
-
-// ✅ SAFE: Validate first
-assert!(
-    current_balance.as_canonical_u64() >= withdraw_amount.as_canonical_u64(),
-    "Insufficient balance"
-);
-let new_balance = current_balance - withdraw_amount;
+.tx_script(check_ledger(bank_package()?.as_ref(), owner, asset, 500)?)
 ```
 
-:::
-
-:::note Felt Comparison Operators
-Direct `Felt` comparisons use canonical integer ordering in the current SDK. Both forms below are valid; this tutorial uses the explicit `u64` form for quantity checks:
-
-```rust
-// Direct comparison of canonical Felt values.
-if current_balance < withdraw_amount { ... }
-
-// Equivalent comparison with explicit integer conversion.
-if current_balance.as_canonical_u64() < withdraw_amount.as_canonical_u64() { ... }
+```bash
+cargo test --locked -p integration --test flows -- --nocapture
 ```
 
-Always perform this check before subtracting. Conversion after modular underflow cannot recover the intended balance.
+Expect the same two lines as in Part 7.
 
-:::
+```text
+Public P2ID consumed, bank 500, depositor 500
+Private P2ID consumed, bank 500, depositor 500
+```
 
-## Congratulations! 🎉
+Try replacing `500` in just the inserted line with `501`. The test should fail at `unexpected ledger balance`. Restore `500`, then run all your tests.
 
-You've completed the Miden Bank tutorial! You now understand:
+```bash
+cargo test --locked -p integration --tests
+```
 
-- ✅ **Account components** with storage (`StorageValue<Word>` and `StorageMap<Word, Felt>`)
-- ✅ **Constants and constraints** for business rules
-- ✅ **Asset management** with vault operations
-- ✅ **Note scripts** for processing incoming notes
-- ✅ **Cross-component calls** via generated bindings
-- ✅ **Transaction scripts** for owner operations
-- ✅ **Output notes** for sending assets (P2ID pattern)
-- ✅ **Security patterns** for safe arithmetic
+You should see **8 passing tests** across the integration test files.
 
-### Continue Learning
+## Step 3. Export your four packages
 
-- **[Testing with MockChain](https://docs.miden.xyz/builder/tutorials/rust-compiler/testing)** - Deep dive into testing patterns
-- **[Debugging Guide](https://docs.miden.xyz/builder/tutorials/rust-compiler/debugging)** - Troubleshoot common issues
-- **[Common Pitfalls](https://docs.miden.xyz/builder/tutorials/rust-compiler/pitfalls)** - Avoid known gotchas
+Copy the native exporter into your lab. It uses the same `bank_package` and `script_package` functions as the tests. It writes the assembled packages under `target/miden` or `$CARGO_TARGET_DIR/miden`.
 
-### Build More
+```bash
+mkdir -p integration/src/bin
+cp "$SOURCE/integration/src/bin/assemble.rs" integration/src/bin/
+cargo run --locked --bin assemble
+```
 
-Use these patterns to build:
+```text
+bank-account (account-component)
+deposit-note (note)
+init-tx-script (transaction-script)
+withdraw-request-note (note)
+```
 
-- Token faucets
-- DEX contracts
-- NFT marketplaces
-- Multi-signature wallets
-- And more!
+## Step 4. Compare with the complete example
 
-:::tip View Complete Source
-Explore the complete banking application:
+The eight lab tests include the deliberately broken links. The [companion example](https://github.com/0xMiden/tutorials/tree/main/examples/miden-bank) organizes its tests differently and includes additional rejection cases. The following commands run in that checkout and leave your shell in the lab.
 
-- [All Contracts](https://github.com/0xMiden/miden-tutorials/tree/main/examples/miden-bank/contracts)
-- [Integration Tests](https://github.com/0xMiden/miden-tutorials/tree/main/examples/miden-bank/integration/tests)
-- [Test Helpers](https://github.com/0xMiden/miden-tutorials/blob/main/examples/miden-bank/integration/src/helpers.rs)
-  :::
+```bash
+(
+  cd "$SOURCE" || exit 1
+  cargo test --locked -p integration
+  cargo build --locked --bins
+)
+```
 
-Happy building on Miden! 🚀
+| Test file          | What to look for                                                                                                              |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `packages.rs`      | Serialized packages load again, dependencies and entry-point digests match                                                    |
+| `init_test.rs`     | Repeated initialization fails, and a signed bank requires its owner                                                           |
+| `deposit_test.rs`  | Two assets, two depositors, correct metadata, cumulative credits and rejected deposits                                        |
+| `withdraw_test.rs` | P2ID consumption, wrong recipient, insufficient balance, mismatched sender, malformed storage, wrong root, tag and visibility |
+
+The companion suite checks the **specific** assertion for each rejected transaction. A missing dependency or malformed call frame cannot satisfy the overdraft test. Check the first failing assertion before comparing the final balances.
+
+## Where to go next
+
+- [Review the four contracts](https://github.com/0xMiden/tutorials/tree/main/examples/miden-bank/contracts) and the [integration tests](https://github.com/0xMiden/tutorials/tree/main/examples/miden-bank/integration/tests).
+- Read the [MockChain guide](https://docs.miden.xyz/next/builder/tutorials/helpers/testing/), [debugging guide](https://docs.miden.xyz/next/builder/tutorials/helpers/debugging/) and [common pitfalls](https://docs.miden.xyz/next/builder/tutorials/helpers/pitfalls/).
+- Try a second deposit of 7 units from the same sender and predict the two balances. The test helper uses a deterministic serial number, so repeating the original 1,000 units would recreate the spent note.
+
+The local lab ends here. Building the binaries does not run them. The optional testnet clients in the companion project submit transactions, use an owner keystore and wait for native token funding when needed. See the [network instructions](https://github.com/0xMiden/tutorials/tree/main/examples/miden-bank#optional-testnet-clients) before using them.

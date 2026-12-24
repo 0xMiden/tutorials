@@ -1,9 +1,6 @@
 //! Common helper functions for scripts and tests
 
-use std::{
-    path::Path,
-    sync::{Arc, Mutex},
-};
+use std::sync::Arc;
 
 use anyhow::{bail, Context, Result};
 use miden_client::{
@@ -18,7 +15,6 @@ use miden_client::{
     rng::draw_word,
     rpc::{Endpoint, GrpcClient},
     transaction::TransactionScript,
-    utils::Deserializable,
     Client, Word,
 };
 use miden_client_sqlite_store::ClientBuilderSqliteExt;
@@ -40,11 +36,12 @@ pub async fn setup_client() -> Result<ClientSetup> {
     let timeout_ms = 10_000;
     let rpc_client = Arc::new(GrpcClient::new(&endpoint, timeout_ms));
 
-    let keystore_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../keystore");
+    let project = crate::assembly::project_dir();
+    let keystore_path = project.join("keystore");
     let keystore =
         Arc::new(FilesystemKeyStore::new(keystore_path).context("Failed to initialize keystore")?);
 
-    let store_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../store.sqlite3");
+    let store_path = project.join("store.sqlite3");
 
     let client = ClientBuilder::new()
         .rpc(rpc_client)
@@ -57,60 +54,6 @@ pub async fn setup_client() -> Result<ClientSetup> {
     Ok(ClientSetup { client, keystore })
 }
 
-/// Builds a Miden project with the `miden` CLI installed by midenup and returns its [`Package`].
-/// `CARGO_MIDEN` can select a standalone cargo-miden binary instead.
-pub fn build_project_in_dir(dir: &Path, release: bool) -> Result<Package> {
-    // Parallel tests share the compiled package paths. Hold the lock through
-    // deserialization so another build cannot replace an artifact while it is read.
-    static BUILD_LOCK: Mutex<()> = Mutex::new(());
-    let _guard = BUILD_LOCK
-        .lock()
-        .map_err(|_| anyhow::anyhow!("Miden build lock poisoned"))?;
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(dir);
-    let profile_dir = if release { "release" } else { "dev" };
-    let mut command = match std::env::var_os("CARGO_MIDEN") {
-        Some(binary) => {
-            let mut command = std::process::Command::new(binary);
-            command.arg("miden");
-            command
-        }
-        None => std::process::Command::new("miden"),
-    };
-    command
-        .arg("build")
-        .current_dir(&dir)
-        .env_remove("CARGO_TARGET_DIR")
-        .env_remove("RUSTUP_TOOLCHAIN")
-        .env_remove("CARGO")
-        .env_remove("RUSTC")
-        .env_remove("RUSTDOC");
-    if release {
-        command.arg("--release");
-    }
-    let status = command
-        .status()
-        .context("Failed to run Miden contract build")?;
-    if !status.success() {
-        bail!("Miden contract build failed with {status}");
-    }
-    let artifact_dir = dir.join("target/miden").join(profile_dir);
-    let mut artifacts = std::fs::read_dir(&artifact_dir)?
-        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|path| path.extension().is_some_and(|ext| ext == "masp"));
-    let artifact_path = artifacts
-        .next()
-        .context("Miden contract build produced no MASP artifact")?;
-    if artifacts.next().is_some() {
-        bail!("expected one MASP artifact in {}", artifact_dir.display());
-    }
-
-    let package_bytes = std::fs::read(&artifact_path).context(format!(
-        "Failed to read compiled package from {}",
-        artifact_path.display()
-    ))?;
-    Package::read_from_bytes(&package_bytes).context("Failed to deserialize package from bytes")
-}
-
 /// Loads the procedure marked `@transaction_script` from a compiled package.
 pub fn build_tx_script_from_package(package: &Package) -> Result<TransactionScript> {
     TransactionScript::from_package(package).context("Failed to load transaction script")
@@ -118,7 +61,7 @@ pub fn build_tx_script_from_package(package: &Package) -> Result<TransactionScri
 
 /// Configuration for creating an account with a custom component.
 pub struct AccountCreationConfig {
-    /// The account type to create. In protocol v0.17 this also encodes the
+    /// The account type to create. In protocol v0.19 this also encodes the
     /// storage visibility (`AccountType::Public` / `AccountType::Private`).
     pub account_type: AccountType,
     /// Initial component storage data keyed by storage slot schema.

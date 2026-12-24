@@ -1,0 +1,6 @@
+use bank_account
+
+@transaction_script
+pub proc main()
+    call.bank_account::initialize
+end

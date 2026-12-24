@@ -3,10 +3,11 @@ name = "bank-account"
 version = "0.1.0"
 
 [lib]
-path = "src/lib.rs"
+path = "bank_account.masm"
 kind = "account-component"
-namespace = "miden:bank-account/bank@0.1.0"
+namespace = "bank_account"
 
 [dependencies]
-miden-core = "*"
-miden-protocol = "*"
+miden-protocol = { version = "0.17.2", linkage = "dynamic" }
+miden-standards = { version = "0.17.2", linkage = "dynamic" }
+miden-core = { version = "0.36", linkage = "dynamic" }

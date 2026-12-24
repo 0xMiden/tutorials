@@ -1,0 +1,26 @@
+use bank_account
+use miden::protocol::active_note
+use miden::standards::notes::p2id
+
+const REQUEST_SIZE = 14
+
+@note_script
+@locals(16)
+pub proc main()
+    exec.active_note::get_initial_num_assets assertz.err="request must carry no assets"
+    push.REQUEST_SIZE locaddr.0 exec.active_note::get_bounded_storage
+    eq.REQUEST_SIZE assert.err="expected 14 request items"
+
+    # The root starts at an unaligned offset. Compare the entire word in stack order.
+    loc_load.13 loc_load.12 loc_load.11 loc_load.10
+    procref.p2id::main assert_eqw.err="wrong P2ID script root"
+
+    loc_load.9 loc_load.8 padw loc_loadw_le.4
+    # [SERIAL, tag, type]
+    loc_load.1 assertz.err="nonzero asset padding"
+    push.0.0.0 loc_load.0
+    loc_load.3 loc_load.2 push.0.0
+    # [ID, VALUE, SERIAL, tag, type]
+    call.bank_account::withdraw
+    dropw dropw dropw drop drop
+end

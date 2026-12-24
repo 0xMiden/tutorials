@@ -4,11 +4,16 @@ version = "0.1.0"
 edition.workspace = true
 
 [dependencies]
+miden-assembly = "0.36.7"
+miden-package-registry = "0.36.7"
 miden-client = { version = "0.19", features = ["tonic"] }
 miden-client-sqlite-store = { version = "0.19", package = "miden-client-sqlite-store" }
 miden-standards = { version = "0.19", features = ["testing"] }
-miden-testing = "0.19"
 miden-protocol = "0.19"
 tokio = { version = "1.48", features = ["rt-multi-thread", "net", "macros", "fs"] }
 rand = { version = "0.10" }
 anyhow = "1.0"
+
+[dev-dependencies]
+miden-testing = "0.19"
+miden-tx = "0.19"

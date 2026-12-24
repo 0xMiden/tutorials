@@ -1,449 +1,303 @@
-use integration::helpers::{
-    build_project_in_dir, build_tx_script_from_package, create_testing_account_from_package,
-    create_testing_note_from_package, AccountCreationConfig, NoteCreationConfig,
-};
-
-use miden_client::asset::{Asset, FungibleAsset, NonFungibleAsset};
-use miden_client::{
-    account::{
-        component::{InitStorageData, StorageValueName},
-        StorageSlotName,
+use integration::{
+    bank::{balance_key, bank_package, script_package, BALANCES, INITIALIZED},
+    helpers::{
+        build_tx_script_from_package, create_testing_account_from_package,
+        create_testing_note_from_package, AccountCreationConfig, NoteCreationConfig,
     },
-    auth::AuthScheme,
+};
+use miden_client::{
+    account::{component::StorageValueName, StorageMapKey, StorageSlotName},
+    asset::{Asset, FungibleAsset, NonFungibleAsset},
     note::NoteAssets,
     transaction::RawOutputNote,
-    Felt, Word,
+    Word,
 };
-use miden_testing::{Auth, MockChain};
-use std::{path::Path, sync::Arc};
+use miden_protocol::errors::MasmError;
+use miden_testing::{assert_transaction_executor_error, Auth, MockChain};
 
-/// Storage slot names for the bank account component.
-///
-/// The `initialized` value slot has no schema default, so `AccountComponent::from_package`
-/// requires it to be seeded via `InitStorageData` (otherwise it errors with
-/// `InitValueNotProvided`). The `balances` map slot defaults to empty and needs no entry.
-fn bank_storage_slots() -> (StorageSlotName, StorageSlotName) {
-    let initialized_slot =
-        StorageSlotName::new("bank_account::bank::initialized").expect("Valid slot name");
-    let balances_slot =
-        StorageSlotName::new("bank_account::bank::balances").expect("Valid slot name");
-    (initialized_slot, balances_slot)
+#[tokio::test]
+async fn deposit_test() -> anyhow::Result<()> {
+    let package = bank_package()?;
+    let deposit = script_package("deposit-note", &package)?;
+    let init = script_package("init-tx-script", &package)?;
+    let bank = create_testing_account_from_package(package, Default::default())?;
+    let mut builder = MockChain::builder();
+    let sender = builder.add_existing_wallet(Auth::IncrNonce)?;
+    let other = builder.add_existing_wallet(Auth::IncrNonce)?;
+    let faucet = builder.add_existing_basic_faucet(Auth::IncrNonce, "TEST", 2_000_000, None)?;
+    let second = builder.add_existing_basic_faucet(Auth::IncrNonce, "PAY", 10_000, None)?;
+    let token = FungibleAsset::new(faucet.id(), 1_000_000)?;
+    let coin = FungibleAsset::new(second.id(), 50)?;
+    let extra = FungibleAsset::new(faucet.id(), 7)?;
+
+    builder.add_account(bank.clone())?;
+    let mut notes = Vec::new();
+    for (owner, assets) in [
+        (sender.id(), vec![token.into(), coin.into()]),
+        (other.id(), vec![extra.into()]),
+        (sender.id(), vec![extra.into()]),
+    ] {
+        let note = create_testing_note_from_package(
+            deposit.clone(),
+            owner,
+            NoteCreationConfig {
+                assets: NoteAssets::new(assets)?,
+                ..Default::default()
+            },
+        )?;
+        notes.push(note.id());
+        builder.add_output_note(RawOutputNote::Full(note));
+    }
+    let mut chain = builder.build()?;
+    let tx = chain
+        .build_transaction(bank.id())
+        .tx_script(build_tx_script_from_package(&init)?)
+        .build()?
+        .execute()
+        .await?;
+    chain.add_pending_executed_transaction(&tx)?;
+    chain.prove_next_block()?;
+    for note in notes {
+        let tx = chain
+            .build_transaction(bank.id())
+            .authenticated_input_note(note)
+            .build()?
+            .execute()
+            .await?;
+        chain.add_pending_executed_transaction(&tx)?;
+        chain.prove_next_block()?;
+    }
+
+    let updated = chain.committed_account(bank.id())?;
+    let balances = StorageSlotName::new(BALANCES)?;
+    let balance = |owner, asset| {
+        updated
+            .storage()
+            .get_map_item(&balances, StorageMapKey::new(balance_key(owner, asset)))
+    };
+    assert_ne!(token.to_id_word()[2], faucet.id().suffix());
+    assert_eq!(
+        balance(sender.id(), token)?,
+        Word::from([1_000_007u32, 0, 0, 0])
+    );
+    assert_eq!(balance(sender.id(), coin)?, coin.to_value_word());
+    assert_eq!(balance(other.id(), token)?, extra.to_value_word());
+    assert_eq!(balance(other.id(), coin)?, Word::default());
+    assert_eq!(
+        u64::from(updated.vault().get_balance(token.id())?),
+        1_000_014
+    );
+    assert_eq!(u64::from(updated.vault().get_balance(coin.id())?), 50);
+    Ok(())
 }
 
-/// An NFT can have zero in value[1]; that is not a fungibility check in v0.17.
 #[tokio::test]
-async fn deposit_nft_with_zero_padding_should_fail() -> anyhow::Result<()> {
-    let mut builder = MockChain::builder();
-    let faucet = builder.add_existing_non_fungible_faucet(Auth::IncrNonce, "NFT")?;
-    let sender = builder.add_existing_wallet_with_assets(Auth::IncrNonce, [])?;
-    let nft = NonFungibleAsset::from_parts(faucet.id(), Word::from([25u32, 0, 7, 0]));
-    let bank_package = Arc::new(build_project_in_dir(
-        Path::new("../contracts/bank-account"),
-        true,
-    )?);
-    let deposit_package = Arc::new(build_project_in_dir(
-        Path::new("../contracts/deposit-note"),
-        true,
-    )?);
-    let (initialized_slot, _) = bank_storage_slots();
-    let mut init_storage_data = InitStorageData::default();
-    init_storage_data.insert_value(
-        StorageValueName::from_slot_name(&initialized_slot),
-        Word::from([1u32, 0, 0, 0]),
+async fn signed_bank_pays_fees_from_its_reserve() -> anyhow::Result<()> {
+    use integration::helpers::account_component_from_package;
+    use miden_client::account::component::BasicWallet;
+    use miden_standards::{
+        account::auth::{commit_fee_conversion_info, FeeConversionInfo},
+        note::TxFeeNote,
+    };
+
+    let package = bank_package()?;
+    let init = script_package("init-tx-script", &package)?;
+    let component = account_component_from_package(package.clone(), &Default::default())?;
+    let mut builder = MockChain::builder().verification_base_fee(10);
+    let bank = builder.add_existing_account_from_components(
+        Auth::basic_falcon(),
+        [component, BasicWallet.into()],
     )?;
-    let bank = create_testing_account_from_package(
-        bank_package,
-        AccountCreationConfig {
-            init_storage_data,
+    let owner = builder.add_existing_wallet(Auth::IncrNonce)?.id();
+
+    // As in the clients, the bank receives its own funding before initialization.
+    // The depositor uses the same asset, so vault and ledger must diverge by the reserve.
+    let reserve = 100_000;
+    let funding = builder.add_p2id_note_with_fee(bank.id(), reserve)?;
+    let faucet = funding.assets().iter().next().unwrap().id().faucet_id();
+    let asset = FungibleAsset::new(faucet, 1_000)?;
+    let deposit = create_testing_note_from_package(
+        script_package("deposit-note", &package)?,
+        owner,
+        NoteCreationConfig {
+            assets: NoteAssets::new(vec![asset.into()])?,
             ..Default::default()
         },
     )?;
+    builder.add_output_note(RawOutputNote::Full(deposit.clone()));
+    let mut chain = builder.build()?;
+    // Mirror the v0.19 client's default AuthSingleSig arguments on a fee-charging chain.
+    let (args, conversion) = commit_fee_conversion_info(
+        FeeConversionInfo::one_to_one(chain.fee_faucet_id()),
+        Word::empty(),
+    );
+    let mut fees = 0;
+    for note in [Some(funding.id()), None, Some(deposit.id())] {
+        let tx = chain
+            .build_transaction(bank.id())
+            .auth_args(args)
+            .add_advice_map_entry(args, conversion.clone());
+        let tx = match note {
+            Some(id) => tx.authenticated_input_note(id),
+            None => tx.tx_script(build_tx_script_from_package(&init)?),
+        };
+        let tx = tx.build()?.execute().await?;
+        assert_eq!(tx.output_notes().num_notes(), 1);
+        let fee_note = tx.output_notes().get_note(0);
+        assert_eq!(fee_note.metadata().tag(), TxFeeNote::TAG);
+        let fee = fee_note.assets().iter().next().unwrap().unwrap_fungible();
+        assert_eq!(fee.id(), asset.id());
+        assert!(fee.amount().as_u64() > 0);
+        fees += fee.amount().as_u64();
+        chain.add_pending_executed_transaction(&tx)?;
+        chain.prove_next_block()?;
+    }
+
+    let bank = chain.committed_account(bank.id())?;
+    let key = StorageMapKey::new(balance_key(owner, asset));
+    let ledger = bank
+        .storage()
+        .get_map_item(&StorageSlotName::new(BALANCES)?, key)?;
+    assert_eq!(ledger, asset.to_value_word());
+    assert!(fees < reserve);
+    assert_eq!(
+        u64::from(bank.vault().get_balance(asset.id())?),
+        reserve + 1_000 - fees
+    );
+    Ok(())
+}
+
+enum Deposit {
+    BeforeInit,
+    AboveLimit,
+    BalanceOverflow,
+    Nft,
+    Empty,
+}
+
+async fn reject(case: Deposit, expected: &'static str) -> anyhow::Result<()> {
+    let mut builder = MockChain::builder();
+    let sender = builder.add_existing_wallet(Auth::IncrNonce)?;
+    let faucet = builder.add_existing_basic_faucet(Auth::IncrNonce, "TEST", 2_000_000, None)?;
+    let mut config = AccountCreationConfig::default();
+    if !matches!(case, Deposit::BeforeInit) {
+        config.init_storage_data.insert_value(
+            StorageValueName::from_slot_name(&StorageSlotName::new(INITIALIZED)?),
+            Word::from([1u32, 0, 0, 0]),
+        )?;
+    }
+    let one = FungibleAsset::new(faucet.id(), 1)?;
+    let assets: Vec<Asset> = match case {
+        Deposit::BeforeInit => vec![one.into()],
+        Deposit::AboveLimit => vec![FungibleAsset::new(faucet.id(), 1_000_001)?.into()],
+        Deposit::BalanceOverflow => {
+            // Seed just the ledger so a vault overflow cannot mask a missing ledger check.
+            let max = FungibleAsset::new(faucet.id(), u64::from(FungibleAsset::MAX_AMOUNT))?;
+            config.init_storage_data.insert_map_entry(
+                StorageSlotName::new(BALANCES)?,
+                balance_key(sender.id(), one),
+                max.to_value_word(),
+            )?;
+            vec![one.into()]
+        }
+        Deposit::Nft => {
+            let nft = builder.add_existing_non_fungible_faucet(Auth::IncrNonce, "NFT")?;
+            vec![NonFungibleAsset::from_parts(nft.id(), Word::from([25u32, 0, 7, 0])).into()]
+        }
+        Deposit::Empty => vec![],
+    };
+    let package = bank_package()?;
     let note = create_testing_note_from_package(
-        deposit_package,
+        script_package("deposit-note", &package)?,
         sender.id(),
         NoteCreationConfig {
-            assets: NoteAssets::new(vec![nft.into()])?,
+            assets: NoteAssets::new(assets)?,
             ..Default::default()
         },
     )?;
+    let bank = create_testing_account_from_package(package, config)?;
     builder.add_account(bank.clone())?;
     builder.add_output_note(RawOutputNote::Full(note.clone()));
     let chain = builder.build()?;
-    let error = chain
+    let result = chain
         .build_transaction(bank.id())
         .authenticated_input_note(note.id())
         .build()?
         .execute()
-        .await
-        .expect_err("an NFT with zero padding must not be credited as fungible tokens");
-    assert!(
-        format!("{error:?}").contains("FailedAssertion"),
-        "unexpected failure: {error:?}"
-    );
+        .await;
+    assert_transaction_executor_error!(result, MasmError::new(expected));
+    assert_eq!(chain.committed_account(bank.id())?, &bank);
     Ok(())
 }
 
-#[tokio::test]
-async fn deposit_test() -> anyhow::Result<()> {
-    // Test that after executing the deposit note, the depositor's balance is updated
-    let mut builder = MockChain::builder();
-
-    // Create a faucet to mint test assets
-    let faucet = builder.add_existing_basic_faucet(
-        Auth::BasicAuth {
-            auth_scheme: AuthScheme::Falcon512Poseidon2,
-        },
-        "TEST",
-        1000,
-        Some(10),
-    )?;
-
-    // Create note sender account (the depositor)
-    let sender = builder.add_existing_wallet_with_assets(
-        Auth::BasicAuth {
-            auth_scheme: AuthScheme::Falcon512Poseidon2,
-        },
-        [FungibleAsset::new(faucet.id(), 100)?.into()],
-    )?;
-
-    // Build contracts
-    let bank_package = Arc::new(build_project_in_dir(
-        Path::new("../contracts/bank-account"),
-        true,
-    )?);
-    let deposit_note_package = Arc::new(build_project_in_dir(
-        Path::new("../contracts/deposit-note"),
-        true,
-    )?);
-    let init_tx_script_package = Arc::new(build_project_in_dir(
-        Path::new("../contracts/init-tx-script"),
-        true,
-    )?);
-
-    // Create the bank account. The `initialized` value slot has no schema default, so it must
-    // be seeded (here with a zero Word = uninitialized) or `from_package` errors with
-    // `InitValueNotProvided`; the `balances` map defaults to empty.
-    let (initialized_slot, balances_slot) = bank_storage_slots();
-    let bank_cfg = AccountCreationConfig {
-        init_storage_data: {
-            let mut data = InitStorageData::default();
-            data.insert_value(
-                StorageValueName::from_slot_name(&initialized_slot),
-                Word::default(),
-            )?;
-            data
-        },
-        ..Default::default()
-    };
-
-    let mut bank_account = create_testing_account_from_package(bank_package.clone(), bank_cfg)?;
-
-    // Create a fungible asset to deposit
-    let deposit_amount: u64 = 1000;
-    let fungible_asset = FungibleAsset::new(faucet.id(), deposit_amount)?;
-    let note_assets = NoteAssets::new(vec![Asset::from(fungible_asset)])?;
-
-    // Create the deposit note with assets attached
-    // The sender becomes the depositor
-    let deposit_note = create_testing_note_from_package(
-        deposit_note_package.clone(),
-        sender.id(),
-        NoteCreationConfig {
-            assets: note_assets,
-            ..Default::default()
-        },
-    )?;
-
-    // Add bank account and deposit note to mockchain
-    builder.add_account(bank_account.clone())?;
-    builder.add_output_note(RawOutputNote::Full(deposit_note.clone()));
-
-    // Build the mock chain
-    let mut mock_chain = builder.build()?;
-
-    // *********************************************************************************
-    // STEP 1: INITIALIZE THE BANK VIA TX SCRIPT
-    // *********************************************************************************
-    // The bank must be initialized before deposits are accepted.
-    // This is done via a transaction script that calls bank.initialize()
-
-    let init_tx_script = build_tx_script_from_package(init_tx_script_package.as_ref())?;
-
-    let init_tx_context = mock_chain
-        .build_transaction(bank_account.id())
-        .tx_script(init_tx_script)
-        .build()?;
-
-    let executed_init = init_tx_context.execute().await?;
-    mock_chain.add_pending_executed_transaction(&executed_init)?;
-    mock_chain.prove_next_block()?;
-    bank_account = mock_chain.committed_account(bank_account.id())?.clone();
-
-    println!("Bank initialized successfully");
-
-    // *********************************************************************************
-    // STEP 2: DEPOSIT
-    // *********************************************************************************
-
-    // Build the transaction context where bank consumes the deposit note
-    let tx_context = mock_chain
-        .build_transaction(bank_account.id())
-        .authenticated_input_note(deposit_note.id())
-        .build()?;
-
-    // Execute the transaction
-    let executed_transaction = tx_context.execute().await?;
-
-    // Apply the account delta to the bank account
-
-    // Add the executed transaction to the mockchain and prove
-    mock_chain.add_pending_executed_transaction(&executed_transaction)?;
-    mock_chain.prove_next_block()?;
-    bank_account = mock_chain.committed_account(bank_account.id())?.clone();
-
-    // Create the key for the depositor (sender) in the storage map.
-    // Key format: [depositor_prefix, depositor_suffix, asset.id.inner[3], asset.id.inner[2]].
-    // In v0.17 the fungible-asset vault key is
-    // [asset_class_suffix, asset_class_prefix, faucet_suffix | metadata_byte, faucet_prefix],
-    // so `id.inner[2]` is the faucet suffix combined with composition metadata,
-    // not the raw faucet suffix. Derive the read key from the asset's
-    // actual key word so it matches the key the contract writes.
-    let asset_key_word = FungibleAsset::new(faucet.id(), deposit_amount)?.to_id_word();
-    let depositor_key = Word::from([
-        sender.id().prefix().as_felt(),
-        sender.id().suffix(),
-        asset_key_word[3],
-        asset_key_word[2],
-    ]);
-
-    // Get the depositor's balance from the bank's storage using named slot
-    let balance = bank_account.storage().get_map_item(
-        &balances_slot,
-        miden_client::account::StorageMapKey::new(depositor_key),
-    )?;
-
-    // The contract stores `balance` as a `Felt`; reading the map returns the
-    // single-Felt value widened into a Word at position [0] ([amount, 0, 0, 0]).
-    let expected_balance = Word::from([
-        Felt::new_unchecked(deposit_amount),
-        Felt::new_unchecked(0),
-        Felt::new_unchecked(0),
-        Felt::new_unchecked(0),
-    ]);
-
-    assert_eq!(
-        balance, expected_balance,
-        "Depositor balance should equal the deposited amount"
-    );
-
-    println!("Deposit test passed! Deposited {} tokens", deposit_amount);
-    Ok(())
-}
-
-/// Test that deposits exceeding MAX_DEPOSIT_AMOUNT (1,000,000) are rejected.
-///
-/// The bank account contract enforces a maximum deposit limit. This test verifies
-/// that attempting to deposit more than the allowed maximum causes the transaction
-/// to fail during execution.
-#[tokio::test]
-async fn deposit_exceeds_max_should_fail() -> anyhow::Result<()> {
-    let mut builder = MockChain::builder();
-
-    // Create a faucet with enough capacity for a large deposit
-    // MAX_DEPOSIT_AMOUNT in the contract is 1,000,000
-    let large_amount: u64 = 2_000_000; // Exceeds MAX_DEPOSIT_AMOUNT
-    let faucet = builder.add_existing_basic_faucet(
-        Auth::BasicAuth {
-            auth_scheme: AuthScheme::Falcon512Poseidon2,
-        },
-        "TEST",
-        large_amount,
-        Some(10),
-    )?;
-
-    // Create note sender account (the depositor) with large asset balance
-    let sender = builder.add_existing_wallet_with_assets(
-        Auth::BasicAuth {
-            auth_scheme: AuthScheme::Falcon512Poseidon2,
-        },
-        [FungibleAsset::new(faucet.id(), large_amount)?.into()],
-    )?;
-
-    // Build contracts
-    let bank_package = Arc::new(build_project_in_dir(
-        Path::new("../contracts/bank-account"),
-        true,
-    )?);
-    let deposit_note_package = Arc::new(build_project_in_dir(
-        Path::new("../contracts/deposit-note"),
-        true,
-    )?);
-    let init_tx_script_package = Arc::new(build_project_in_dir(
-        Path::new("../contracts/init-tx-script"),
-        true,
-    )?);
-
-    // Create the bank account, seeding the required `initialized` value slot (see below).
-    let (initialized_slot, _balances_slot) = bank_storage_slots();
-    let bank_cfg = AccountCreationConfig {
-        init_storage_data: {
-            let mut data = InitStorageData::default();
-            data.insert_value(
-                StorageValueName::from_slot_name(&initialized_slot),
-                Word::default(),
-            )?;
-            data
-        },
-        ..Default::default()
-    };
-
-    let mut bank_account = create_testing_account_from_package(bank_package.clone(), bank_cfg)?;
-
-    // Create a deposit note with amount exceeding the max
-    let fungible_asset = FungibleAsset::new(faucet.id(), large_amount)?;
-    let note_assets = NoteAssets::new(vec![Asset::from(fungible_asset)])?;
-
-    let deposit_note = create_testing_note_from_package(
-        deposit_note_package.clone(),
-        sender.id(),
-        NoteCreationConfig {
-            assets: note_assets,
-            ..Default::default()
-        },
-    )?;
-
-    // Add bank account and deposit note to mockchain
-    builder.add_account(bank_account.clone())?;
-    builder.add_output_note(RawOutputNote::Full(deposit_note.clone()));
-
-    // Build the mock chain
-    let mut mock_chain = builder.build()?;
-
-    // Initialize the bank first
-    let init_tx_script = build_tx_script_from_package(init_tx_script_package.as_ref())?;
-
-    let init_tx_context = mock_chain
-        .build_transaction(bank_account.id())
-        .tx_script(init_tx_script)
-        .build()?;
-
-    let executed_init = init_tx_context.execute().await?;
-    mock_chain.add_pending_executed_transaction(&executed_init)?;
-    mock_chain.prove_next_block()?;
-    bank_account = mock_chain.committed_account(bank_account.id())?.clone();
-
-    // Build the transaction context
-    let tx_context = mock_chain
-        .build_transaction(bank_account.id())
-        .authenticated_input_note(deposit_note.id())
-        .build()?;
-
-    // Execute should fail due to max deposit constraint
-    let result = tx_context.execute().await;
-
-    let error = result.expect_err("deposit above the maximum must fail");
-    assert!(
-        format!("{error:?}").contains("FailedAssertion"),
-        "unexpected failure: {error:?}"
-    );
-
-    println!(
-        "Max deposit constraint test passed - deposit of {} tokens correctly rejected (max is 1,000,000)",
-        large_amount
-    );
-    Ok(())
-}
-
-/// Test that deposits fail when the bank has not been initialized.
-///
-/// The bank must be initialized via a transaction script before deposits
-/// can be accepted. This test verifies that attempting to deposit before
-/// initialization causes the transaction to fail.
 #[tokio::test]
 async fn deposit_without_init_should_fail() -> anyhow::Result<()> {
+    reject(Deposit::BeforeInit, "bank not initialized").await
+}
+
+#[tokio::test]
+async fn deposit_exceeds_max_should_fail() -> anyhow::Result<()> {
+    reject(Deposit::AboveLimit, "deposit limit exceeded").await
+}
+
+#[tokio::test]
+async fn deposit_nft_with_zero_padding_should_fail() -> anyhow::Result<()> {
+    reject(
+        Deposit::Nft,
+        "fungible asset ID's composition must be fungible",
+    )
+    .await
+}
+
+#[tokio::test]
+async fn balance_overflow_should_fail() -> anyhow::Result<()> {
+    reject(Deposit::BalanceOverflow, "balance limit exceeded").await
+}
+
+#[tokio::test]
+async fn empty_deposit_should_fail() -> anyhow::Result<()> {
+    reject(Deposit::Empty, "deposit needs assets").await
+}
+
+#[tokio::test]
+async fn deposit_checks_the_sender_in_the_account() -> anyhow::Result<()> {
+    use miden_standards::testing::note::NoteBuilder;
     let mut builder = MockChain::builder();
-
-    // Create a faucet to mint test assets
-    let faucet = builder.add_existing_basic_faucet(
-        Auth::BasicAuth {
-            auth_scheme: AuthScheme::Falcon512Poseidon2,
-        },
-        "TEST",
-        1000,
-        Some(10),
+    let sender = builder.add_existing_wallet(Auth::IncrNonce)?;
+    let faucet = builder.add_existing_basic_faucet(Auth::IncrNonce, "TEST", 100, None)?;
+    let package = bank_package()?;
+    let mut config = AccountCreationConfig::default();
+    config.init_storage_data.insert_value(
+        StorageValueName::from_slot_name(&StorageSlotName::new(INITIALIZED)?),
+        Word::from([1u32, 0, 0, 0]),
     )?;
-
-    // Create note sender account (the depositor)
-    let sender = builder.add_existing_wallet_with_assets(
-        Auth::BasicAuth {
-            auth_scheme: AuthScheme::Falcon512Poseidon2,
-        },
-        [FungibleAsset::new(faucet.id(), 100)?.into()],
-    )?;
-
-    // Build contracts
-    let bank_package = Arc::new(build_project_in_dir(
-        Path::new("../contracts/bank-account"),
-        true,
-    )?);
-    let deposit_note_package = Arc::new(build_project_in_dir(
-        Path::new("../contracts/deposit-note"),
-        true,
-    )?);
-
-    // Create the bank account, seeding the required `initialized` value slot (see below).
-    // Note: We intentionally do NOT initialize the bank (initialized stays at 0).
-    let (initialized_slot, _balances_slot) = bank_storage_slots();
-    let bank_cfg = AccountCreationConfig {
-        init_storage_data: {
-            let mut data = InitStorageData::default();
-            data.insert_value(
-                StorageValueName::from_slot_name(&initialized_slot),
-                Word::default(),
-            )?;
-            data
-        },
-        ..Default::default()
-    };
-
-    let bank_account = create_testing_account_from_package(bank_package.clone(), bank_cfg)?;
-
-    // Create a deposit note
-    let deposit_amount: u64 = 1000;
-    let fungible_asset = FungibleAsset::new(faucet.id(), deposit_amount)?;
-    let note_assets = NoteAssets::new(vec![Asset::from(fungible_asset)])?;
-
-    let deposit_note = create_testing_note_from_package(
-        deposit_note_package.clone(),
-        sender.id(),
-        NoteCreationConfig {
-            assets: note_assets,
-            ..Default::default()
-        },
-    )?;
-
-    // Add bank account and deposit note to mockchain
-    builder.add_account(bank_account.clone())?;
-    builder.add_output_note(RawOutputNote::Full(deposit_note.clone()));
-
-    // Build the mock chain
-    let mock_chain = builder.build()?;
-
-    // Try to deposit WITHOUT initializing the bank first
-    let tx_context = mock_chain
-        .build_transaction(bank_account.id())
-        .authenticated_input_note(deposit_note.id())
+    let bank = create_testing_account_from_package(package.clone(), config)?;
+    let note = NoteBuilder::new(sender.id(), rand::rng())
+        .add_assets([FungibleAsset::new(faucet.id(), 10)?.into()])
+        .code(
+            r#"
+            use bank_account
+            use miden::protocol::active_note
+            @note_script
+            pub proc main()
+                push.0 exec.active_note::get_asset
+                exec.active_note::get_sender add.1
+                call.bank_account::deposit
+                dropw dropw drop drop
+            end
+        "#,
+        )
+        .dynamically_linked_packages([(*package).clone()])
         .build()?;
-
-    // Execute should fail because the bank is not initialized
-    let result = tx_context.execute().await;
-
-    let error = result.expect_err("deposit before initialization must fail");
-    assert!(
-        format!("{error:?}").contains("FailedAssertion"),
-        "unexpected failure: {error:?}"
-    );
-
-    println!("Uninitialized deposit correctly rejected - bank must be initialized first");
+    builder.add_account(bank.clone())?;
+    builder.add_output_note(RawOutputNote::Full(note.clone()));
+    let chain = builder.build()?;
+    let result = chain
+        .build_transaction(bank.id())
+        .authenticated_input_note(note.id())
+        .build()?
+        .execute()
+        .await;
+    assert_transaction_executor_error!(result, MasmError::new("wrong depositor"));
     Ok(())
 }

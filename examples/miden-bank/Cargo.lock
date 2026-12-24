@@ -1896,11 +1896,14 @@ name = "integration"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "miden-assembly",
  "miden-client",
  "miden-client-sqlite-store",
+ "miden-package-registry",
  "miden-protocol",
  "miden-standards",
  "miden-testing",
+ "miden-tx",
  "rand 0.10.2",
  "tokio",
 ]

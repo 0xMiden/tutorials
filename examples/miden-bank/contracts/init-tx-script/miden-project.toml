@@ -3,11 +3,9 @@ name = "init-tx-script"
 version = "0.1.0"
 
 [lib]
-path = "src/lib.rs"
+path = "init_tx_script.masm"
 kind = "tx-script"
-namespace = "miden:base/transaction-script@1.0.0"
+namespace = "init_tx_script"
 
 [dependencies]
-miden-core = "*"
-miden-protocol = "*"
-bank-account = { path = "../bank-account" }
+bank-account = { path = "../bank-account", version = "0.1.0", linkage = "dynamic" }

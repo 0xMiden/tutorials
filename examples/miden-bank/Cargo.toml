@@ -1,17 +1,9 @@
 [workspace]
-members = [
-    "integration"
-]
-exclude = [
-    "contracts/",
-]
+members = ["integration"]
 resolver = "2"
 
 [workspace.package]
 edition = "2021"
-
-[workspace.dependencies]
-
 
 # Keep local proving within the network reference-block window.
 [profile.dev]
